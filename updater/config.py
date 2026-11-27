@@ -10,7 +10,7 @@ import yaml
 
 from installer.paths import config_dir, repo_root
 
-DEFAULT_REPOSITORY = "https://github.com/jinn-os/jinn-os"
+DEFAULT_REPOSITORY = "https://github.com/howdysukh/Jinn-os"
 CHANNELS = ("stable", "prerelease")
 
 

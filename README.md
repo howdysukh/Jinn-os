@@ -67,10 +67,8 @@ If you are using a **live ISO**, boot it, connect Wi-Fi, open a terminal, then d
 
 ### 1. Get the files
 
-Once the repo is on GitHub:
-
 ```bash
-git clone https://github.com/YOUR-NAME/Jinn-os.git
+git clone https://github.com/howdysukh/Jinn-os.git
 cd Jinn-os
 ```
 

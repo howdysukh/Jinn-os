@@ -1,7 +1,7 @@
 # Jinn OS updater configuration.
 # Releases are fetched from GitHub only. Change `channel` to `prerelease` to
 # receive pre-release builds. Third-party repositories are not supported.
-repository: https://github.com/jinn-os/jinn-os
+repository: https://github.com/howdysukh/Jinn-os
 channel: stable
 verify_checksums: true
 assets:

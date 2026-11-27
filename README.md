@@ -1,141 +1,213 @@
+<div align="center">
+  <img src="assets/jinn-banner.svg" alt="Jinn OS" width="900">
+</div>
+
+<div align="center">
+
 # Jinn OS
 
 **A quiet helper spirit for your desktop.**
 
-Jinn OS is a Celestia-Shell-style dotfiles distribution for Debian 13. It takes a normal Debian installation and turns it into a clean, intentional i3 desktop without asking the user to understand package management.
+Debian 13 + i3 + your stuff, already set up.
 
-This repository is the source of truth for:
+[GPL-3.0](LICENSE) · [Install](#install) · [Collaborate](COLLABORATION.md) · [Themes](themes/THEME_FORMAT.md)
 
-- the desktop dotfiles,
-- the four built-in themes,
-- the GTK installer,
-- package manifests,
-- the GitHub-releases updater,
-- community theme support.
-
-> **Current status:** runtime installer first. A bootable ISO is a future goal, but the same GTK installer is designed to run from either an installed Debian system or a live Debian session.
+</div>
 
 ---
 
-## What the desktop feels like
+## What is this?
 
-- **Window manager:** i3
-- **Display server:** X11/Xorg
-- **Status bar:** Polybar
-- **Launcher:** Rofi
-- **Terminal:** Kitty
-- **Notifications:** Dunst
-- **Compositor:** Picom
-- **File manager:** Thunar (prompted during install)
-- **Browser:** Firefox ESR default; Chromium optional
-- **Session:** nm-applet for Wi-Fi, PipeWire/WirePlumber for audio
-- **Extras kept from the current desktop:** hover window controls, dock, clipboard card, instant volume/brightness OSD, power menu, lock screen, touchpad gestures, system widget, XFCE Settings Manager, dark-mode toggle and four themes
+Jinn OS is a dotfiles project, like Celestia Shell.
 
-The wallpaper remains the main visual element. The rest of the desktop is quiet, theme-aware and deliberately small.
+It is not a whole new Linux distro.  
+It does not ask you to reinstall your computer.
+
+You install Debian. You log in. You run one command.  
+Jinn turns that desktop into the one you see here.
+
+Nothing fancy. Just a clean desktop that works.
 
 ---
 
-## Quick start
+## What you get
 
-On a fresh Debian 13 install with a normal user account:
+- i3 window manager
+- Polybar with only what you need
+- Rofi launcher and Start menu
+- Kitty terminal
+- Dunst notifications
+- Picom for soft shadows
+- Thunar file manager
+- Firefox ESR as the default browser
+- Chromium as an option, with low-power tweaks
+- Wi-Fi through `nm-applet`
+- PipeWire audio
+- touchpad gestures
+- hover window buttons: minimize, maximize, close
+- power menu, lock screen and dark mode
+- system widget on the desktop layer
+- four themes: Minimal Dark, Cyberpunk, Tokyo Night, Forest
+- XFCE Settings Manager for the settings people actually use
+
+The idea is simple: the wallpaper stays the star. Everything else stays quiet.
+
+---
+
+## Install
+
+You need:
+
+- Debian 13
+- a normal user with `sudo`
+- internet
+- a graphical X11 session already running
+
+If you are using a **live ISO**, boot it, connect Wi-Fi, open a terminal, then do the steps below.
+
+### 1. Get the files
+
+Once the repo is on GitHub:
 
 ```bash
-git clone <your-repo-url> Jinn-os
+git clone https://github.com/YOUR-NAME/Jinn-os.git
 cd Jinn-os
+```
+
+### 2. Try it first
+
+```bash
+sudo ./install.sh --dry-run
+```
+
+This shows what would happen. It does not install anything.
+
+### 3. Install
+
+```bash
 sudo ./install.sh
 ```
 
-The bootstrap script checks Debian, installs the installer's own dependencies, then opens the GTK installer as the invoking user.
+The installer asks you a few things:
 
-> The installer is graphical, so the VM must already be booted into an X11 desktop session when you run it. If you installed Debian without a desktop, install `xorg`/`xinit` and start X first.
+- Do you want non-free firmware?
+- Keep Thunar or pick another file manager?
+- Firefox ESR is the default. Want Chromium too?
+- Want any extra Debian packages?
+- Advanced stuff: Niri, firmware override, disk tools
 
-Normal installation **does not touch disks or partitions**. Disk tools live only in **Advanced** and require explicit typed confirmation.
+Normal install **does not touch your disks**.  
+Disk tools are only in Advanced and ask you to type a warning phrase.
 
-See [docs/INSTALL.md](docs/INSTALL.md) for the full walkthrough.
+### 4. Log out and back in
 
----
-
-## Installer
-
-The GTK installer guides the user through:
-
-1. Welcome
-2. Hardware detection and firmware choice
-3. Essential desktop components
-4. Application choices
-5. Additional Debian packages
-6. Advanced options (Niri, firmware override, disk tools)
-7. Summary
-8. Install
-9. Done
-
-No package names are ever executed as shell commands. User-entered package names are validated with `apt-cache` and installed through argument-list `subprocess` calls.
-
-See [docs/PACKAGES.md](docs/PACKAGES.md).
+That’s it. The desktop is ready.
 
 ---
 
-## Themes
+## Live ISO note
 
-Four themes ship in the repository:
+Yes, this works from a live Debian ISO.
 
-- Minimal Dark
-- Cyberpunk
-- Tokyo Night
-- Forest
-
-Switch themes from **Start → Themes**, or with:
+Boot the live USB, connect to Wi-Fi, open a terminal, clone the repo, and run:
 
 ```bash
-jinn theme set tokyo-night
+sudo ./install.sh
 ```
 
-Community themes are supported through a small `theme.yml` manifest and can be published in any user's own GitHub repository:
+If the live session has no window manager yet, start one first or use a Debian live desktop image. The installer is a GTK app, so it needs X11.
+
+---
+
+## After install
+
+Useful commands:
 
 ```bash
-jinn theme install https://github.com/user/my-jinn-theme
+jinn status
+jinn update
+jinn update --dry-run
+jinn theme install https://github.com/you/my-theme
+jinn theme validate /path/to/theme
+jinn-dark-mode toggle
 ```
 
-See [themes/THEME_FORMAT.md](themes/THEME_FORMAT.md).
+Start menu:
+
+- `Alt + Space` or `Super + Space`
+- Start → Apps
+- Start → Settings
+- Start → Themes
+- Start → Dark mode
+- Start → Power
 
 ---
 
 ## Updates
 
-Jinn OS updates from **GitHub Releases only** by default. It never removes packages the user installed independently, and it never overwrites user-edited files without a backup and explicit handling.
+Jinn uses **GitHub Releases** only.
 
 ```bash
 jinn update
 ```
 
-See [docs/UPDATER.md](docs/UPDATER.md).
+It will not delete packages you installed yourself.  
+It will not overwrite files you edited without asking.
 
 ---
 
-## Repository layout
+## Themes
+
+Four themes are included.
+
+Switch with:
+
+- Start → Themes
+
+or:
+
+```bash
+jinn theme enable tokyo-night
+```
+
+You can also make your own theme and put it on your own GitHub.  
+Users install it with:
+
+```bash
+jinn theme install https://github.com/you/my-theme
+```
+
+Details are in [themes/THEME_FORMAT.md](themes/THEME_FORMAT.md).
+
+---
+
+## Repo layout
 
 ```text
 Jinn-os/
-├── install.sh              # bootstrap + launch GTK installer
-├── uninstall.sh            # remove Jinn-managed dotfiles
-├── installer/              # GTK installer source
-├── packages/               # YAML package manifests
-├── updater/                # GitHub-release updater + systemd timer
-├── dotfiles/               # complete current desktop configuration
-├── themes/                 # four built-in themes + community format
-└── docs/                   # installation, packaging, update and safety docs
+├── assets/       logo and banner
+├── dotfiles/     the real desktop config
+├── installer/    GTK installer
+├── packages/     package lists
+├── themes/       built-in theme guide
+├── updater/      update command and timer
+└── docs/         more notes
 ```
 
 ---
 
-## Branding
+## Help
 
-Jinn means a **quiet helper spirit**: a small companion that makes the desktop just work. No hardware codenames or device branding appear in user-facing output.
+Read these:
 
-See [docs/BRANDING.md](docs/BRANDING.md).
+- [docs/INSTALL.md](docs/INSTALL.md)
+- [docs/PACKAGES.md](docs/PACKAGES.md)
+- [docs/UPDATER.md](docs/UPDATER.md)
+- [docs/DISK_SAFETY.md](docs/DISK_SAFETY.md)
+- [COLLABORATION.md](COLLABORATION.md)
 
 ---
 
 ## License
 
-Jinn OS is free and open source under the **GNU GPL v3**. See [LICENSE](LICENSE).
+Free software. GPL-3.0. See [LICENSE](LICENSE).

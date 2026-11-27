@@ -9,7 +9,7 @@
 ## Disk input
 
 - Device paths must come from detected `lsblk` output, not free-form user strings.
-- Destructive operations require typed confirmation and a dry-run preview.
+- Destructive operations require a clear red acknowledgement and an optional action preview.
 - The running root device is protected unless running from live media.
 
 ## Updates

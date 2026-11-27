@@ -1,9 +1,8 @@
 """GTK 3 graphical installer for Jinn OS.
 
-Page flow: Welcome, Hardware, Applications, Additional Packages, Advanced,
-Summary, Install, Done. Normal mode never touches disks; destructive disk
-workflows live only on the Advanced page and require a dry-run preview plus
-an exact typed confirmation phrase.
+Page flow: Welcome, Hardware, Applications, More Apps, Advanced, Ready,
+Install, Done. Normal mode never touches disks; destructive disk workflows
+live only on the Advanced page and need a clear acknowledgement.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from typing import Iterable, Sequence
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import apt as aptmod
 from . import disks, files as filesmod, hardware, packages as pkgmod
@@ -128,47 +127,73 @@ class Page:
 
 
 class WelcomePage(Page):
-    """Clean welcome screen with a low-cost star animation."""
+    """Centred welcome screen with a simple yes/no choice."""
 
     title = "Welcome"
 
+    def __init__(self, app: "JinnInstaller") -> None:
+        super().__init__(app)
+        self.ready = False
+
     def build(self) -> Gtk.Widget:
-        grid = Gtk.Grid()
-        grid.set_row_spacing(10)
-        grid.set_column_spacing(16)
-        grid.set_margin_top(28)
-        grid.set_margin_bottom(28)
-        grid.set_margin_left(32)
-        grid.set_margin_right(32)
-        grid.set_halign(Gtk.Align.CENTER)
-        grid.set_valign(Gtk.Align.CENTER)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_margin_top(36)
+        box.set_margin_bottom(36)
+        box.set_margin_left(40)
+        box.set_margin_right(40)
 
         title = _label(
-            "<span size='x-large' weight='bold'>Jinn OS</span>",
+            "<span size='xx-large' weight='bold'>Jinn OS</span>",
             markup=True,
             wrap=False,
         )
-        subtitle = _label(
-            "A quiet, refined desktop for Debian 13.\n"
-            "Your current user is the installation target.",
+        title.set_halign(Gtk.Align.CENTER)
+
+        question = _label(
+            "<span size='large'>Are you ready to define yourself?</span>",
+            markup=True,
             wrap=True,
         )
-        subtitle.set_justify(Gtk.Justification.CENTER)
+        question.set_justify(Gtk.Justification.CENTER)
+        question.set_max_width_chars(46)
+
+        body = _label(
+            "A quiet helper spirit will shape this Debian system into the "
+            "desktop you see here. Take your time. Nothing starts until you say yes.",
+            wrap=True,
+        )
+        body.set_justify(Gtk.Justification.CENTER)
+        body.set_max_width_chars(52)
 
         self.spirit = SpiritAnimation()
-        grid.attach(title, 0, 0, 1, 1)
-        grid.attach(subtitle, 0, 1, 1, 1)
-        grid.attach(self.spirit, 0, 2, 1, 1)
+        self.spirit.set_halign(Gtk.Align.CENTER)
 
-        notes = _label(
-            "• The refined desktop is installed as shipped, not stripped down.\n"
-            "• Firefox ESR is the default browser; other tools are optional.\n"
-            "• Normal mode never touches disks. Disk tools are Advanced only.\n"
-            "• A quiet helper spirit watches over the process.",
-        )
-        notes.set_justify(Gtk.Justification.CENTER)
-        grid.attach(notes, 0, 3, 1, 1)
-        return grid
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        buttons.set_halign(Gtk.Align.CENTER)
+        yes = Gtk.Button(label="Yes, begin")
+        yes.set_size_request(140, 42)
+        yes.connect("clicked", self._on_yes)
+        no = Gtk.Button(label="Not yet")
+        no.set_size_request(120, 42)
+        no.connect("clicked", lambda _button: self.app.quit())
+        buttons.pack_start(no, False, False, 0)
+        buttons.pack_start(yes, False, False, 0)
+
+        box.pack_start(title, False, False, 0)
+        box.pack_start(self.spirit, False, False, 0)
+        box.pack_start(question, False, False, 0)
+        box.pack_start(body, False, False, 0)
+        box.pack_start(buttons, False, False, 10)
+        return box
+
+    def _on_yes(self, _button: Gtk.Button) -> None:
+        self.ready = True
+        self.app._on_next()
+
+    def validate(self) -> str | None:
+        return None if self.ready else "Choose “Yes, begin” when you are ready."
 
     def on_enter(self) -> None:
         self.spirit.start()
@@ -178,64 +203,116 @@ class WelcomePage(Page):
 
 
 class HardwarePage(Page):
-    """Show automatically detected hardware and derived package tags."""
+    """Show hardware detection with a soft loading animation."""
 
     title = "Hardware"
 
+    def __init__(self, app: "JinnInstaller") -> None:
+        super().__init__(app)
+        self.loaded = False
+        self.tick_count = 0
+        self.spinner: Gtk.Spinner | None = None
+
     def build(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.set_margin_top(16)
-        box.set_margin_bottom(16)
-        box.set_margin_left(20)
-        box.set_margin_right(20)
-        box.pack_start(_label(self.title, bold=True, wrap=False), False, False, 0)
-        box.pack_start(
-            _label(
-                "Hardware was detected automatically. Matching firmware and "
-                "support packages are selected for you; non-free firmware is "
-                "asked for separately in Advanced Options."
-            ),
-            False,
-            False,
-            0,
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_left(28)
+        root.set_margin_right(28)
+
+        title = _label(
+            "<span size='large' weight='bold'>Reading your machine</span>",
+            markup=True,
+            wrap=False,
         )
+        title.set_halign(Gtk.Align.CENTER)
+
+        self.status = _label("Getting ready to look at your hardware…", wrap=True)
+        self.status.set_justify(Gtk.Justification.CENTER)
+
+        self.spinner = Gtk.Spinner()
+        self.spinner.set_size_request(56, 56)
+        self.spinner.set_halign(Gtk.Align.CENTER)
 
         self.store = Gtk.ListStore(str, str)
-        view = Gtk.TreeView(model=self.store)
+        self.view = Gtk.TreeView(model=self.store)
         for index, heading in enumerate(("Property", "Detected value")):
             renderer = Gtk.CellRendererText()
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
             column = Gtk.TreeViewColumn(heading, renderer, text=index)
             column.set_resizable(True)
             column.set_min_width(180)
-            view.append_column(column)
+            self.view.append_column(column)
+        self.view.set_visible(False)
 
-        rescan = Gtk.Button(label="Rescan hardware")
-        rescan.connect("clicked", lambda _button: self._load(force=True))
-        box.pack_start(_scrolled(view), True, True, 4)
-        box.pack_start(rescan, False, False, 0)
-        self.tags_label = _label("")
-        box.pack_start(self.tags_label, False, False, 0)
-        return box
+        rescan = Gtk.Button(label="Look again")
+        rescan.set_halign(Gtk.Align.CENTER)
+        rescan.connect("clicked", lambda _button: self._start_scan(force=True))
+
+        self.tags_label = _label("", wrap=True)
+        self.tags_label.set_justify(Gtk.Justification.CENTER)
+
+        root.pack_start(title, False, False, 0)
+        root.pack_start(self.spinner, False, False, 6)
+        root.pack_start(self.status, False, False, 0)
+        root.pack_start(_scrolled(self.view), True, True, 4)
+        root.pack_start(self.tags_label, False, False, 0)
+        root.pack_start(rescan, False, False, 0)
+        return root
 
     def on_enter(self) -> None:
-        if not self.app.hardware_report:
-            self._load()
+        if not self.loaded:
+            self._start_scan()
+
+    def on_leave(self) -> None:
+        if self.spinner is not None:
+            self.spinner.stop()
+
+    def _start_scan(self, *, force: bool = False) -> None:
+        self.loaded = False
+        self.tick_count = 0
+        self.view.set_visible(False)
+        self.tags_label.set_label("")
+        self.status.set_label("Detecting your hardware…")
+        if self.spinner is not None:
+            self.spinner.start()
+        self.force_rescan = force
+        GLib.timeout_add(140, self._tick)
+
+    def _tick(self) -> bool:
+        self.tick_count += 1
+        messages = (
+            "Checking the display and graphics…",
+            "Listening for Wi-Fi and Bluetooth…",
+            "Looking for touchpad and backlight…",
+            "Matching firmware and support packages…",
+        )
+        index = min(self.tick_count - 1, len(messages) - 1)
+        self.status.set_label(messages[index])
+        if self.tick_count < len(messages) + 2:
+            return True
+        self._load(force=getattr(self, "force_rescan", False))
+        return False
 
     def _load(self, *, force: bool = False) -> None:
-        report = hardware.detect()
-        self.app.hardware_report = report
+        self.hardware_report = hardware.detect()
+        self.app.hardware_report = self.hardware_report
         self.store.clear()
-        for key, value in report.facts:
+        for key, value in self.hardware_report.facts:
             self.store.append((key, value))
-        tags = ", ".join(sorted(report.tags)) or "none"
-        self.tags_label.set_label(f"Detected selection tags: {tags}")
+        tags = ", ".join(sorted(self.hardware_report.tags)) or "none"
+        self.tags_label.set_label(f"Matched hardware tags: {tags}")
+        self.status.set_label("All done. Here is what Jinn found.")
+        if self.spinner is not None:
+            self.spinner.stop()
+        self.view.set_visible(True)
+        self.loaded = True
         if force:
             log("Hardware scan refreshed")
 
 
 class ApplicationsPage(Page):
-    """Package selection, browser defaults, and file-manager replacement."""
+    """Clean application choices with hideable core and optional sections."""
 
     title = "Applications"
 
@@ -252,68 +329,96 @@ class ApplicationsPage(Page):
     def _role(self, role: str) -> list[pkgmod.Package]:
         return [pkg for pkg in self.all_packages if pkg.role == role]
 
+    @staticmethod
+    def _check(pkg: pkgmod.Package) -> Gtk.CheckButton:
+        check = Gtk.CheckButton(label=f"{pkg.name} — {pkg.description}")
+        check.set_active(pkg.required or pkg.default)
+        if pkg.required:
+            check.set_sensitive(False)
+        return check
+
+    def _hidden_section(
+        self, parent: Gtk.Box, title: str, packages: Iterable[pkgmod.Package]
+    ) -> tuple[Gtk.Button, Gtk.Revealer]:
+        button = Gtk.Button(label=f"Show {title}")
+        button.set_halign(Gtk.Align.START)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        content.set_margin_left(12)
+        content.set_margin_top(4)
+        for pkg in packages:
+            check = self._check(pkg)
+            self.toggles[pkg.name] = check
+            content.pack_start(check, False, False, 0)
+        revealer = Gtk.Revealer()
+        revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        revealer.set_transition_duration(160)
+        revealer.add(content)
+
+        def toggle(_button: Gtk.Button) -> None:
+            opening = not revealer.get_reveal_child()
+            revealer.set_reveal_child(opening)
+            button.set_label(f"Hide {title}" if opening else f"Show {title}")
+
+        button.connect("clicked", toggle)
+        parent.pack_start(button, False, False, 0)
+        parent.pack_start(revealer, False, False, 0)
+        return button, revealer
+
     def build(self) -> Gtk.Widget:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        root.set_margin_top(16)
-        root.set_margin_bottom(16)
-        root.set_margin_left(20)
-        root.set_margin_right(20)
-        root.pack_start(_label(self.title, bold=True, wrap=False), False, False, 0)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_left(28)
+        root.set_margin_right(28)
         root.pack_start(
-            _label(
-                "Required desktop components stay selected. Choose optional "
-                "applications, a browser, and a file manager."
-            ),
+            _label("<span size='large' weight='bold'>What goes in?</span>", markup=True, wrap=False),
+            False,
+            False,
+            0,
+        )
+        root.pack_start(
+            _label("Keep the quiet defaults, or open a section and change things."),
             False,
             False,
             0,
         )
 
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        for key in ("core", "applications", "optional"):
-            manifest = self.app.manifests[key]
-            frame = Gtk.Frame(label=manifest.title)
-            frame.set_label_align(0.02, 0.5)
-            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            content.set_border_width(8)
-            for pkg in manifest.packages:
-                if pkg.advanced_only or pkg.role:
-                    continue
-                check = Gtk.CheckButton(label=f"{pkg.name} — {pkg.description}")
-                check.set_active(pkg.required or pkg.default)
-                if pkg.required:
-                    check.set_sensitive(False)
-                self.toggles[pkg.name] = check
-                content.pack_start(check, False, False, 0)
-            frame.add(content)
-            inner.pack_start(frame, False, False, 4)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
-        browser_default = self._role("browser-default")
-        browser_optional = self._role("browser-optional")
-        if browser_default:
-            pkg = browser_default[0]
-            self.default_browser = Gtk.RadioButton(
-                label=f"{pkg.name} — {pkg.description}"
-            )
-            self.default_browser.set_active(True)
-            self.default_browser.set_sensitive(False)
-            inner.pack_start(_section("Web browser"), False, False, 0)
-            inner.pack_start(self.default_browser, False, False, 0)
-        else:
-            self.default_browser = None
-        self.chromium_check = None
-        if browser_optional:
-            pkg = browser_optional[0]
-            self.chromium_check = Gtk.CheckButton(
-                label=f"{pkg.name} — {pkg.description}"
-            )
-            inner.pack_start(self.chromium_check, False, False, 0)
-            inner.pack_start(
-                _label("The tuned launcher passes flags directly and forces dark mode when enabled."),
-                False,
-                False,
-                0,
-            )
+        core = [pkg for pkg in self.app.manifests["core"].packages if not pkg.advanced_only]
+        self._hidden_section(inner, "core desktop", core)
+
+        inner.pack_start(_section("Extra apps"), False, False, 0)
+        extras = [
+            pkg for pkg in self.app.manifests["applications"].packages
+            if not pkg.advanced_only and not pkg.role and not pkg.required
+        ]
+        for pkg in extras:
+            check = self._check(pkg)
+            self.toggles[pkg.name] = check
+            inner.pack_start(check, False, False, 0)
+
+        optional = [pkg for pkg in self.app.manifests["optional"].packages if not pkg.advanced_only]
+        self._hidden_section(inner, "optional tools", optional)
+
+        inner.pack_start(_section("Browser"), False, False, 0)
+        self.browser_combo = Gtk.ComboBoxText()
+        for pkg in self._role("browser-default"):
+            self.browser_combo.append(pkg.name, f"{pkg.name} — {pkg.description}")
+        for pkg in self._role("browser-optional"):
+            self.browser_combo.append(pkg.name, f"{pkg.name} — {pkg.description}")
+        first_browser = next(
+            (pkg.name for pkg in self._role("browser-default")),
+            self.browser_combo.get_active_id() or "",
+        )
+        self.browser_combo.set_active_id(first_browser)
+        inner.pack_start(self.browser_combo, False, False, 0)
+        inner.pack_start(
+            _label("Chromium uses the tuned low-power launcher when selected."),
+            False,
+            False,
+            0,
+        )
 
         inner.pack_start(_section("File manager"), False, False, 0)
         self.managers = self._role("file-manager")
@@ -332,39 +437,36 @@ class ApplicationsPage(Page):
         custom_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.custom_entry = Gtk.Entry()
         self.custom_entry.set_placeholder_text("Debian package name")
-        validate = Gtk.Button(label="Validate package")
+        validate = Gtk.Button(label="Check")
         validate.connect("clicked", self._on_validate_custom)
         custom_box.pack_start(self.custom_entry, True, True, 0)
         custom_box.pack_start(validate, False, False, 0)
-        inner.pack_start(custom_box, False, False, 0)
+        self.custom_revealer = Gtk.Revealer()
+        self.custom_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.custom_revealer.add(custom_box)
+        inner.pack_start(self.custom_revealer, False, False, 0)
         self.custom_info = _label("")
         inner.pack_start(self.custom_info, False, False, 0)
-        inner.pack_start(
-            _label("Third-party repositories and .deb files are out of scope for v1."),
-            False,
-            False,
-            0,
-        )
 
         root.pack_start(_scrolled(inner), True, True, 4)
         return root
 
     def _on_manager_changed(self, combo: Gtk.ComboBoxText) -> None:
         selected = combo.get_active_id()
-        if selected == "custom":
+        self.custom_revealer.set_reveal_child(selected == "custom")
+        if selected == "custom" or not selected or selected == self.default_manager:
             return
-        if selected and selected != self.default_manager:
-            response = _dialog(
-                self.app,
-                Gtk.MessageType.QUESTION,
-                Gtk.ButtonsType.YES_NO,
-                f"Replace {self.default_manager} as the default file manager?",
-                f"{selected} will be installed and selected instead. Choose No to keep the default.",
-            )
-            if response != Gtk.ResponseType.YES:
-                combo.handler_block(self.fm_handler)
-                combo.set_active_id(self.default_manager)
-                combo.handler_unblock(self.fm_handler)
+        response = _dialog(
+            self.app,
+            Gtk.MessageType.QUESTION,
+            Gtk.ButtonsType.YES_NO,
+            f"Use {selected} instead of Thunar?",
+            f"{selected} will be installed and chosen as the file manager.",
+        )
+        if response != Gtk.ResponseType.YES:
+            combo.handler_block(self.fm_handler)
+            combo.set_active_id(self.default_manager)
+            combo.handler_unblock(self.fm_handler)
 
     def _on_validate_custom(self, _button: Gtk.Button) -> None:
         name = self.custom_entry.get_text().strip()
@@ -393,17 +495,22 @@ class ApplicationsPage(Page):
             return self.custom_name
         return selected
 
+    def wants_chromium(self) -> bool:
+        """Return True when Chromium was picked as the browser."""
+        return self.browser_combo.get_active_id() == "chromium"
+
     def selected_packages(self) -> list[str]:
         names = [name for name, check in self.toggles.items() if check.get_active()]
-        if self.chromium_check and self.chromium_check.get_active():
-            names.append("chromium")
+        browser = self.browser_combo.get_active_id()
+        if browser:
+            names.append(browser)
         manager = self.file_manager()
-        if manager and manager != self.default_manager:
+        if manager:
             names.append(manager)
         entry = self.custom_entry.get_text().strip()
         if entry == self.custom_name and self.custom_name:
             names.append(self.custom_name)
-        return names
+        return list(dict.fromkeys(names))
 
     def validate(self) -> str | None:
         selected = self.fm_combo.get_active_id()
@@ -418,7 +525,7 @@ class ApplicationsPage(Page):
 class AdditionalPage(Page):
     """Validate and queue extra Debian packages by name."""
 
-    title = "Additional Packages"
+    title = "More Apps"
 
     def __init__(self, app: "JinnInstaller") -> None:
         super().__init__(app)
@@ -432,10 +539,7 @@ class AdditionalPage(Page):
         root.set_margin_right(20)
         root.pack_start(_label(self.title, bold=True, wrap=False), False, False, 0)
         root.pack_start(
-            _label(
-                "Enter exact Debian package names. Each name is checked with "
-                "apt-cache before it can be added; nothing is passed to a shell."
-            ),
+            _label("Want something else? Type a Debian package name and add it here."),
             False,
             False,
             0,
@@ -540,88 +644,106 @@ class AdditionalPage(Page):
 
 
 class AdvancedPage(Page):
-    """Advanced-only alternatives, firmware choice, and disk workflows."""
+    """Alternatives, firmware choice, and card-based disk workflows."""
 
     title = "Advanced"
 
     def __init__(self, app: "JinnInstaller") -> None:
         super().__init__(app)
-        self.preview_done = False
         self.advanced_toggles: dict[str, Gtk.CheckButton] = {}
         self.devices_loaded = False
+        self.selected_mode = "none"
+        self.mode_cards: dict[str, Gtk.Button] = {}
+        self.mode_marks: dict[str, Gtk.Label] = {}
+
+    def _card(self, mode: str, title: str, body: str) -> Gtk.Button:
+        button = Gtk.Button()
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_hexpand(True)
+        button.get_style_context().add_class("jinn-card")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        content.set_border_width(12)
+        heading = _label(f"<b>{title}</b>", markup=True, wrap=False)
+        detail = _label(body, wrap=True)
+        mark = _label("", wrap=False)
+        content.pack_start(heading, False, False, 0)
+        content.pack_start(detail, False, False, 0)
+        content.pack_start(mark, False, False, 0)
+        button.add(content)
+        button.connect("clicked", lambda _button: self._select_mode(mode))
+        self.mode_cards[mode] = button
+        self.mode_marks[mode] = mark
+        return button
 
     def build(self) -> Gtk.Widget:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        root.set_margin_top(16)
-        root.set_margin_bottom(16)
-        root.set_margin_left(20)
-        root.set_margin_right(20)
-        root.pack_start(_label(self.title, bold=True, wrap=False), False, False, 0)
-
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-
-        warning = _label(
-            "<b><span foreground='#b3261e' size='large'>DANGER: DISK ACTIONS "
-            "ARE IRREVERSIBLE</span></b>\n"
-            "<b><span foreground='#b3261e'>The default option below leaves disks "
-            "completely untouched. Only change it if you are certain you are "
-            "targeting the correct device. Mounted root, boot, and EFI partitions "
-            "are always refused.</span></b>",
-            markup=True,
-        )
-        inner.pack_start(warning, False, False, 4)
-
-        inner.pack_start(_section("Advanced-only alternatives"), False, False, 0)
-        for pkg in pkgmod.all_packages(self.app.manifests):
-            if not pkg.advanced_only:
-                continue
-            check = Gtk.CheckButton(label=f"{pkg.name} — {pkg.description}")
-            check.set_active(pkg.default)
-            self.advanced_toggles[pkg.name] = check
-            inner.pack_start(check, False, False, 0)
-
-        inner.pack_start(_section("Non-free firmware"), False, False, 0)
-        self.firmware_check = Gtk.CheckButton(
-            label="Include non-free firmware during installation"
-        )
-        inner.pack_start(self.firmware_check, False, False, 0)
-        inner.pack_start(
-            _label(
-                "Debian does not install non-free firmware by default. Some Wi-Fi, "
-                "Bluetooth, and graphics adapters need it to work. Choosing yes "
-                "adds firmware packages from Debian's non-free section; choosing "
-                "no keeps a fully free software set."
-            ),
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_left(28)
+        root.set_margin_right(28)
+        root.pack_start(
+            _label("<span size='large' weight='bold'>Advanced choices</span>", markup=True, wrap=False),
             False,
             False,
             0,
         )
 
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        inner.pack_start(_section("Extra session"), False, False, 0)
+        for pkg in pkgmod.all_packages(self.app.manifests):
+            if not pkg.advanced_only:
+                continue
+            check = Gtk.CheckButton(label="niri — Wayland scrollable-tiling session")
+            check.set_active(pkg.default)
+            self.advanced_toggles[pkg.name] = check
+            inner.pack_start(check, False, False, 0)
+        inner.pack_start(
+            _label("Debian 13 does not package niri yet. Jinn skips it if it is missing."),
+            False,
+            False,
+            0,
+        )
+
+        inner.pack_start(_section("Firmware"), False, False, 0)
+        self.firmware_check = Gtk.CheckButton(
+            label="Include non-free firmware for Wi-Fi and graphics"
+        )
+        inner.pack_start(self.firmware_check, False, False, 0)
+
         inner.pack_start(_section("Disk mode"), False, False, 0)
-        self.mode_none = Gtk.RadioButton(
-            label="Safe — do not touch disks (default)"
+        self.safe_card = self._card("none", "Leave my disks alone", "Nothing on disk changes. This is the default.")
+        inner.pack_start(self.safe_card, False, False, 0)
+
+        choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        choices.pack_start(
+            self._card("erase", "Erase a disk", "Every partition on the chosen disk will be destroyed."),
+            False,
+            False,
+            0,
         )
-        self.mode_none.set_active(True)
-        self.mode_erase = Gtk.RadioButton(
-            label="Erase a disk — destroys every partition on it",
-            group=self.mode_none,
+        choices.pack_start(
+            self._card("dual", "Dual-boot", "Use existing partitions without formatting them."),
+            False,
+            False,
+            0,
         )
-        self.mode_dual = Gtk.RadioButton(
-            label="Dual-boot — use existing partitions, no formatting",
-            group=self.mode_none,
+        choices.pack_start(
+            self._card("manual", "Manual", "Choose partitions and optional formatting yourself."),
+            False,
+            False,
+            0,
         )
-        self.mode_manual = Gtk.RadioButton(
-            label="Manual — choose partitions and optional formatting",
-            group=self.mode_none,
-        )
-        for button in (self.mode_none, self.mode_erase, self.mode_dual, self.mode_manual):
-            button.connect("toggled", self._on_mode_changed)
-            inner.pack_start(button, False, False, 0)
+        inner.pack_start(choices, False, False, 0)
+
+        self.disk_warning = _label("", markup=True, wrap=True)
+        self.disk_warning.set_justify(Gtk.Justification.CENTER)
+        inner.pack_start(self.disk_warning, False, False, 4)
 
         self.target_grid = Gtk.Grid()
         self.target_grid.set_row_spacing(5)
         self.target_grid.set_column_spacing(8)
-        self.target_grid.set_margin_top(8)
+        self.target_grid.set_margin_top(4)
 
         self.disk_combo = Gtk.ComboBoxText()
         self.root_combo = Gtk.ComboBoxText()
@@ -643,27 +765,21 @@ class AdvancedPage(Page):
         self.target_grid.attach(self.format_home, 1, 5, 1, 1)
         inner.pack_start(self.target_grid, False, False, 0)
 
-        self.dry_check = Gtk.CheckButton(label="Disk dry-run only (preview, do not execute)")
-        self.dry_check.set_active(True)
-        inner.pack_start(self.dry_check, False, False, 0)
+        self.ack_check = Gtk.CheckButton()
+        self.ack_label = _label("", markup=True, wrap=True)
+        self.ack_check.add(self.ack_label)
+        inner.pack_start(self.ack_check, False, False, 0)
 
-        self.phrase_label = _label(f"Type exactly: {disks.ERASE_CONFIRM_PHRASE}", wrap=False)
-        self.phrase_entry = Gtk.Entry()
-        self.phrase_entry.set_placeholder_text("Exact confirmation phrase")
-        inner.pack_start(self.phrase_label, False, False, 0)
-        inner.pack_start(self.phrase_entry, False, False, 0)
-
-        preview = Gtk.Button(label="Preview disk actions (dry-run)")
-        preview.connect("clicked", self._on_preview)
-        inner.pack_start(preview, False, False, 0)
+        self.preview_button = Gtk.Button(label="Show disk actions")
+        self.preview_button.connect("clicked", self._on_preview)
+        inner.pack_start(self.preview_button, False, False, 0)
         self.preview_view = Gtk.TextView()
         self.preview_view.set_editable(False)
         self.preview_view.set_wrap_mode(Gtk.WrapMode.WORD)
-        inner.pack_start(_label("Dry-run preview", bold=True, wrap=False), False, False, 0)
         inner.pack_start(_scrolled(self.preview_view), True, True, 4)
 
         root.pack_start(_scrolled(inner), True, True, 0)
-        self._on_mode_changed()
+        self._select_mode("none")
         return root
 
     def on_enter(self) -> None:
@@ -688,28 +804,47 @@ class AdvancedPage(Page):
         log(f"Disk detection listed {len(devices)} device(s)")
 
     def _mode(self) -> str:
-        if self.mode_erase.get_active():
-            return "erase"
-        if self.mode_dual.get_active():
-            return "dual"
-        if self.mode_manual.get_active():
-            return "manual"
-        return "none"
+        return self.selected_mode
 
-    def _on_mode_changed(self, *_args: object) -> None:
-        mode = self._mode()
+    def _select_mode(self, mode: str) -> None:
+        self.selected_mode = mode
         destructive = mode != "none"
+        for key, button in self.mode_cards.items():
+            context = button.get_style_context()
+            if key == mode:
+                context.add_class("selected")
+                self.mode_marks[key].set_label("● Selected")
+            else:
+                context.remove_class("selected")
+                self.mode_marks[key].set_label("")
         self.target_grid.set_sensitive(destructive)
-        self.phrase_entry.set_sensitive(destructive)
-        expected = (
-            disks.ERASE_CONFIRM_PHRASE
-            if mode == "erase"
-            else disks.MODIFY_CONFIRM_PHRASE
-        )
-        self.phrase_label.set_label(f"Type exactly: {expected}")
+        self.ack_check.set_sensitive(destructive)
+        self.preview_button.set_sensitive(destructive)
         self.format_root.set_sensitive(mode == "manual")
         self.format_home.set_sensitive(mode == "manual")
-        self.preview_done = False
+
+        warning = "Your disks stay exactly as they are."
+        acknowledgement = "Disk changes are allowed"
+        if mode == "erase":
+            warning = (
+                "<span foreground='#e06c75'><b>This will erase every partition "
+                "on the disk you choose. All data on it will be gone.</b></span>"
+            )
+            acknowledgement = (
+                "<span foreground='#e06c75'><b>I understand this will erase the selected disk</b></span>"
+            )
+        elif destructive:
+            warning = (
+                "<span foreground='#e06c75'><b>This will modify partitions on the "
+                "disk you choose. Make a backup first.</b></span>"
+            )
+            acknowledgement = (
+                "<span foreground='#e06c75'><b>I understand this will modify the selected disk</b></span>"
+            )
+        self.disk_warning.set_markup(warning)
+        self.ack_label.set_markup(acknowledgement)
+        self.ack_check.set_active(False)
+        self.app.disk_dry_run = self.app.dry_run
 
     def _chosen(self, combo: Gtk.ComboBoxText) -> str:
         return combo.get_active_id() or ""
@@ -747,7 +882,6 @@ class AdvancedPage(Page):
             return
         lines = disks.preview_plan(plan, log_fn=self.app.ui_log)
         self.preview_view.get_buffer().set_text("\n".join(lines))
-        self.preview_done = True
 
     def validate(self) -> str | None:
         mode = self._mode()
@@ -755,29 +889,25 @@ class AdvancedPage(Page):
         self.app.advanced_packages = [
             name for name, check in self.advanced_toggles.items() if check.get_active()
         ]
-        self.app.disk_dry_run = (
-            self.app.dry_run or self.dry_check.get_active()
-        )
+        self.app.disk_dry_run = self.app.dry_run
         self.app.disk_mode = mode
         if mode == "none":
             self.app.disk_plan = []
             self.app.disk_phrase = ""
             self.app.disk_expected_phrase = ""
             return None
-        if not self.preview_done:
-            return "Run the dry-run preview for the selected disk mode first."
+        if not self.ack_check.get_active():
+            return "Tick the red confirmation line before changing disks."
         expected = (
             disks.ERASE_CONFIRM_PHRASE
             if mode == "erase"
             else disks.MODIFY_CONFIRM_PHRASE
         )
-        if self.phrase_entry.get_text() != expected:
-            return f"Type the exact confirmation phrase: {expected}"
         try:
             self.app.disk_plan = self._build_plan()
         except disks.DiskError as exc:
             return str(exc)
-        self.app.disk_phrase = self.phrase_entry.get_text()
+        self.app.disk_phrase = expected
         self.app.disk_expected_phrase = expected
         return None
 
@@ -786,32 +916,33 @@ class AdvancedPage(Page):
             f"Non-free firmware: {'included' if self.firmware_check.get_active() else 'not included'}"
         ]
         selected = [name for name, check in self.advanced_toggles.items() if check.get_active()]
-        lines.append("Advanced sessions: " + (", ".join(selected) or "none"))
+        lines.append("Extra sessions: " + (", ".join(selected) or "none"))
         lines.append(f"Disk mode: {self._mode()}")
-        if self._mode() != "none":
-            lines.append("Disk dry-run: " + ("yes" if self.app.disk_dry_run else "NO"))
         return lines
 
 
 class SummaryPage(Page):
-    """Final review and explicit confirmation before installation."""
+    """Final review with a human confirmation before installation."""
 
-    title = "Summary"
+    title = "Ready to transition?"
 
     def build(self) -> Gtk.Widget:
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        root.set_margin_top(16)
-        root.set_margin_bottom(16)
-        root.set_margin_left(20)
-        root.set_margin_right(20)
-        root.pack_start(_label(self.title, bold=True, wrap=False), False, False, 0)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_left(28)
+        root.set_margin_right(28)
+        root.pack_start(
+            _label("<span size='large' weight='bold'>Ready to transition?</span>", markup=True, wrap=False),
+            False,
+            False,
+            0,
+        )
         self.view = Gtk.TextView()
         self.view.set_editable(False)
         self.view.set_wrap_mode(Gtk.WrapMode.WORD)
         root.pack_start(_scrolled(self.view), True, True, 4)
-        self.confirm = Gtk.CheckButton(
-            label="I have reviewed this plan and want to install Jinn OS now"
-        )
+        self.confirm = Gtk.CheckButton(label="Yes, let’s do this")
         root.pack_start(self.confirm, False, False, 0)
         return root
 
@@ -841,26 +972,56 @@ class SummaryPage(Page):
 
 
 class InstallPage(Page):
-    """Run the install in a worker thread while streaming safe UI updates."""
+    """Centred install screen with a progress bar and hideable logs."""
 
     title = "Install"
 
     def build(self) -> Gtk.Widget:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        root.set_margin_top(16)
-        root.set_margin_bottom(16)
-        root.set_margin_left(20)
-        root.set_margin_right(20)
-        root.pack_start(_label(self.title, bold=True, wrap=False), False, False, 0)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_margin_top(36)
+        box.set_margin_bottom(36)
+        box.set_margin_left(40)
+        box.set_margin_right(40)
+
+        title = _label(
+            "<span size='large' weight='bold'>Installing…</span>",
+            markup=True,
+            wrap=False,
+        )
+        title.set_halign(Gtk.Align.CENTER)
+        subtitle = _label("The quiet helper spirit is doing its work.", wrap=True)
+        subtitle.set_justify(Gtk.Justification.CENTER)
+
         self.progress = Gtk.ProgressBar()
         self.progress.set_show_text(True)
         self.progress.set_text("Preparing…")
-        root.pack_start(self.progress, False, False, 0)
+        self.progress.set_size_request(420, 24)
+
+        self.log_button = Gtk.Button(label="Show logs")
+        self.log_button.set_halign(Gtk.Align.CENTER)
         self.view = Gtk.TextView()
         self.view.set_editable(False)
         self.view.set_wrap_mode(Gtk.WrapMode.WORD)
-        root.pack_start(_scrolled(self.view), True, True, 4)
-        return root
+        self.log_revealer = Gtk.Revealer()
+        self.log_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.log_revealer.add(_scrolled(self.view))
+        self.log_revealer.set_size_request(560, 220)
+
+        self.log_button.connect("clicked", self._toggle_logs)
+
+        box.pack_start(title, False, False, 0)
+        box.pack_start(subtitle, False, False, 0)
+        box.pack_start(self.progress, False, False, 8)
+        box.pack_start(self.log_button, False, False, 0)
+        box.pack_start(self.log_revealer, True, True, 0)
+        return box
+
+    def _toggle_logs(self, _button: Gtk.Button) -> None:
+        opening = not self.log_revealer.get_reveal_child()
+        self.log_revealer.set_reveal_child(opening)
+        self.log_button.set_label("Hide logs" if opening else "Show logs")
 
     def on_enter(self) -> None:
         if not self.app.install_started:
@@ -939,6 +1100,26 @@ class JinnInstaller(Gtk.Application):
 
     def do_activate(self) -> None:
         """Build the UI once the application is activated."""
+        css = b"""
+        .jinn-card {
+            border: 1px solid #34384f;
+            border-radius: 12px;
+            background-color: #171a24;
+            padding: 10px;
+        }
+        .jinn-card.selected {
+            border: 1px solid #8f7cff;
+            background-color: #221d35;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+
         window = Gtk.ApplicationWindow(application=self, title="Jinn OS Installer")
         window.set_default_size(920, 720)
         window.set_position(Gtk.WindowPosition.CENTER)
@@ -975,11 +1156,8 @@ class JinnInstaller(Gtk.Application):
         self.next_button.connect("clicked", self._on_next)
         self.quit_button = Gtk.Button(label="Quit")
         self.quit_button.connect("clicked", self._on_quit)
-        self.dry_label = _label(
-            "DRY RUN" if self.dry_run else "LIVE INSTALL",
-            bold=True,
-            wrap=False,
-        )
+        self.dry_label = _label("TEST MODE", bold=True, wrap=False)
+        self.dry_label.set_visible(self.dry_run)
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
         nav.pack_start(self.back_button, False, False, 0)
@@ -1011,7 +1189,7 @@ class JinnInstaller(Gtk.Application):
             self.current not in ("welcome", "install", "done") and not busy
         )
         self.quit_button.set_sensitive(not busy)
-        self.next_button.set_visible(self.current not in ("install",))
+        self.next_button.set_visible(self.current not in ("install", "welcome"))
         self.next_button.set_sensitive(not busy)
         if self.current == "summary":
             self.next_button.set_label("Install")
@@ -1122,8 +1300,7 @@ class JinnInstaller(Gtk.Application):
             self.ui_progress(0.70, "Installing user files…")
             filesmod.install_user_files(
                 dry_run=self.dry_run,
-                include_chromium=self.pages["applications"].chromium_check is not None
-                and self.pages["applications"].chromium_check.get_active(),
+                include_chromium=self.pages["applications"].wants_chromium(),
                 manifests=self.manifests,
                 log_fn=self.ui_log,
             )

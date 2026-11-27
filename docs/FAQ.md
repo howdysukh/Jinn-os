@@ -6,7 +6,7 @@ Not yet. Today it is a dotfiles distribution plus a GTK installer for Debian 13.
 
 ## Does the installer wipe my disk?
 
-No, not in normal mode. Disk tools are in Advanced only and require a typed confirmation phrase. See [DISK_SAFETY.md](DISK_SAFETY.md).
+No, not in normal mode. Disk tools are in Advanced only and need a red warning line to be ticked. See [DISK_SAFETY.md](DISK_SAFETY.md).
 
 ## Why Firefox ESR by default?
 

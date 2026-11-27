@@ -2,7 +2,7 @@
 
 ## v1 — runtime installer
 
-- GTK installer for Debian 13
+- GTK and terminal installers for Debian 13
 - Core desktop dotfiles
 - Four built-in themes
 - Firefox ESR default, Chromium optional
@@ -12,7 +12,7 @@
 - Custom Debian package input
 - GitHub Releases updater
 - Community theme URL installer
-- Disk tools under Advanced with typed confirmation
+- Disk cards under Advanced with a clear red warning
 
 ## Later
 

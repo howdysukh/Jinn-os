@@ -1,13 +1,43 @@
 #!/usr/bin/env bash
 # Jinn OS runtime installer bootstrap.
-# Checks Debian, prepares an sudo timestamp, installs GTK/Python dependencies,
-# then launches the GTK app as the invoking (target) user with a correct
-# X11/DBus environment. Package and disk changes are performed only by the
-# GTK app, through explicit argv lists and with explicit confirmations.
+# Asks for GUI or terminal mode, prepares the right Python dependencies, then
+# launches the chosen installer as the invoking (target) user. CLI mode works
+# on a bare machine with no desktop running.
 set -euo pipefail
 
 log() { printf '[jinn-os] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Jinn OS installer
+
+Usage: ./install.sh [options]
+
+Options:
+  --cli       Terminal installer. Works without a desktop.
+  --gui       Graphical installer. Needs an X11 session.
+  --dry-run   Simulate package actions. Handy for testing.
+  -h, --help  Show this help.
+
+If you do not choose, the installer asks you first.
+EOF
+}
+
+mode=""
+want_help=0
+for arg in "$@"; do
+  case "$arg" in
+    --cli) mode="cli" ;;
+    --gui) mode="gui" ;;
+    -h|--help) want_help=1 ;;
+  esac
+done
+
+if (( want_help )); then
+  usage
+  exit 0
+fi
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 
@@ -38,7 +68,30 @@ else
   "${sudo_cmd[@]}" -v || die "sudo authentication failed."
 fi
 
-required_packages=(python3-gi python3-yaml gir1.2-gtk-3.0)
+if [[ -z "$mode" ]]; then
+  if [[ -t 0 ]] || [[ -r /dev/tty ]]; then
+    exec 3</dev/tty
+    printf '\n[jinn-os] How do you want to install?\n' >&3
+    printf '  1) Graphical installer  - nicer, needs a desktop\n' >&3
+    printf '  2) Terminal installer   - bare metal, no desktop needed\n' >&3
+    printf 'Choose 1 or 2 [1]: ' >&3
+    IFS= read -r choice <&3 || choice=""
+    exec 3<&-
+    case "$choice" in
+      1|"") mode="gui" ;;
+      2) mode="cli" ;;
+      *) die "Unknown choice. Use --gui or --cli." ;;
+    esac
+  else
+    mode="gui"
+  fi
+fi
+
+required_packages=(python3-yaml)
+if [[ "$mode" == "gui" ]]; then
+  required_packages+=(python3-gi gir1.2-gtk-3.0)
+fi
+
 missing=()
 for pkg in "${required_packages[@]}"; do
   status="$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)"
@@ -80,18 +133,31 @@ env_args=(
   "USER=$target_user"
   "LOGNAME=$target_user"
   "DISPLAY=$display"
-  "XDG_SESSION_TYPE=x11"
   "PYTHONPATH=$script_dir${PYTHONPATH:+:$PYTHONPATH}"
 )
+if [[ "$mode" == "gui" ]]; then
+  env_args+=("XDG_SESSION_TYPE=x11")
+fi
 [[ -n "$runtime_dir" ]] && env_args+=("XDG_RUNTIME_DIR=$runtime_dir")
 [[ -n "$dbus_address" ]] && env_args+=("DBUS_SESSION_BUS_ADDRESS=$dbus_address")
 [[ -n "$xauthority" ]] && env_args+=("XAUTHORITY=$xauthority")
 
-if [[ " $* " != *" --help "* && " $* " != *" -h "* ]]; then
-  if [[ -z "${DISPLAY:-}" && ! -S /tmp/.X11-unix/X0 ]]; then
-    die "No graphical X11 session found. Boot the VM into a desktop session first, or pass --help to see options."
-  fi
+if [[ "$mode" == "gui" && -z "${DISPLAY:-}" && ! -S /tmp/.X11-unix/X0 ]]; then
+  die "No graphical X11 session found. Use --cli for a bare machine."
 fi
 
-log "Starting Jinn OS installer as $target_user"
-exec "${run_as[@]}" env "${env_args[@]}" python3 -m installer.app "$@"
+run_args=()
+for arg in "$@"; do
+  case "$arg" in
+    --cli|--gui) ;;
+    *) run_args+=("$arg") ;;
+  esac
+done
+
+if [[ "$mode" == "cli" ]]; then
+  log "Starting Jinn OS terminal installer as $target_user"
+  exec "${run_as[@]}" env "${env_args[@]}" python3 -m installer.cli "${run_args[@]}"
+fi
+
+log "Starting Jinn OS graphical installer as $target_user"
+exec "${run_as[@]}" env "${env_args[@]}" python3 -m installer.app "${run_args[@]}"

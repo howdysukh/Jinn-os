@@ -7,7 +7,7 @@ Safety policy for this module:
   shell=False.
 * Devices are only accepted after explicit checks against mounted root, boot,
   and EFI devices. Mounted root/EFI/boot partitions are always refused.
-* Real execution requires an exact typed confirmation phrase. Dry-run only
+* Real execution checks a confirmation token supplied after the UI ack. Dry-run only
   prints and logs the plan.
 * No disk operation is attempted unless the caller selected a non-default
   disk mode and supplied a validated device.

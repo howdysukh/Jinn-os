@@ -2,7 +2,7 @@
 
 Jinn OS is currently a runtime desktop installer for Debian 13. It assumes Debian is already installed and configures the latest Jinn desktop for the current logged-in user.
 
-The same GTK installer can also run from a live Debian session, but there is no bespoke Jinn ISO image yet.
+The same installer can run from a live Debian session, in GTK or terminal mode. There is no bespoke Jinn ISO image yet.
 
 ---
 
@@ -11,10 +11,10 @@ The same GTK installer can also run from a live Debian session, but there is no 
 - Debian 13
 - A normal unprivileged user with `sudo`
 - Internet access to Debian repositories
-- **An already running graphical X11 session** — this is important because the installer itself is a GTK app. During Debian VM setup, choose a desktop environment, or install `xorg`/`xinit` and boot into X before running Jinn.
+- An X11 session for the graphical installer, or no desktop at all for the terminal installer
 - A display resolution around 1366×768 is the design target, but the desktop scales to other sizes
 
-Jinn installs the complete desktop packages and dotfiles, but it does not start the very first X session for you.
+Jinn installs the complete desktop packages and dotfiles. On a bare machine it can do this from the terminal installer.
 
 ---
 
@@ -26,11 +26,20 @@ cd Jinn-os
 sudo ./install.sh
 ```
 
+`install.sh` first asks you to pick:
+
+```text
+1) Graphical installer
+2) Terminal installer
+```
+
+You can skip the question with `--gui` or `--cli`.
+
 `install.sh` will:
 
 1. Verify Debian and the invoking user.
-2. Install the installer's own dependencies if missing (`python3-gi`, `python3-yaml`, GTK 3, etc.).
-3. Launch the GTK installer as the invoking user with the correct display/session environment.
+2. Install only the dependencies the chosen mode needs (`python3-yaml`, plus GTK 3 for GUI mode).
+3. Launch the chosen installer as the invoking user.
 4. Leave the user's existing files alone unless the installer explicitly says otherwise.
 
 Normal mode **never** formats, resizes or mounts disks.
@@ -74,9 +83,9 @@ The user can enter Debian package names. Each name is checked with `apt-cache` b
 
 ### Advanced
 
-- Niri (Wayland alternative session)
-- Firmware override
-- Disk tools: Erase, Dual-boot, Manual partitioning
+- Niri (Wayland alternative session, skipped if Debian does not package it)
+- Non-free firmware choice
+- Disk cards: Erase, Dual-boot, Manual partitioning
 
 ### Summary
 
@@ -92,8 +101,7 @@ The installer refuses destructive operations when:
 
 - the target is the running root filesystem and the installer is not running from live media,
 - the target is mounted,
-- no exact typed confirmation was provided,
-- the dry-run preview was not accepted.
+- the red acknowledgement was not ticked.
 
 ---
 

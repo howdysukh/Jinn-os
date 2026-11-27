@@ -15,23 +15,18 @@ Jinn OS supports three disk modes:
 The installer refuses to continue if:
 
 - no disk was explicitly selected,
-- the exact typed confirmation phrase was not entered,
-- the dry-run preview was rejected,
+- the red “I understand” line was not ticked,
 - the target is the currently running root device and the installer is not running from live media,
 - the target partition is currently mounted,
 - the EFI System Partition would be overwritten without explicit selection.
 
-The confirmation phrase for erase mode is:
-
-```text
-I UNDERSTAND JINN OS WILL ERASE DATA
-```
+There is no typing test. The dangerous choice is written in red and must be ticked before anything runs.
 
 ---
 
-## Dry run
+## Preview
 
-Every disk workflow first prints a preview:
+Every disk workflow can show the exact steps first:
 
 ```text
 TARGET: /dev/nvme0n1
@@ -41,7 +36,7 @@ ROOT:   new ext4 partition
 SWAP:   existing /dev/nvme0n1p3
 ```
 
-Nothing is written until the user accepts the preview and types the phrase.
+The preview button is optional. Nothing is written until the user ticks the red warning line.
 
 ---
 

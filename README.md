@@ -61,7 +61,7 @@ You need:
 - Debian 13
 - a normal user with `sudo`
 - internet
-- a graphical X11 session already running
+- a graphical X11 session for the GUI installer, or nothing special for the terminal installer
 
 If you are using a **live ISO**, boot it, connect Wi-Fi, open a terminal, then do the steps below.
 
@@ -72,30 +72,49 @@ git clone https://github.com/howdysukh/Jinn-os.git
 cd Jinn-os
 ```
 
-### 2. Try it first
+### 2. Pick your installer
 
-```bash
-sudo ./install.sh --dry-run
-```
-
-This shows what would happen. It does not install anything.
-
-### 3. Install
+Just run:
 
 ```bash
 sudo ./install.sh
 ```
 
-The installer asks you a few things:
+It asks first:
 
-- Do you want non-free firmware?
-- Keep Thunar or pick another file manager?
-- Firefox ESR is the default. Want Chromium too?
-- Want any extra Debian packages?
-- Advanced stuff: Niri, firmware override, disk tools
+```text
+1) Graphical installer  - nicer, needs a desktop
+2) Terminal installer   - bare metal, no desktop needed
+```
+
+You can also skip the question:
+
+```bash
+sudo ./install.sh --gui
+sudo ./install.sh --cli
+```
+
+For a safe test:
+
+```bash
+sudo ./install.sh --cli --dry-run
+```
+
+### 3. What it asks
+
+Both installers ask the same simple things:
+
+- Are you ready?
+- What hardware was found?
+- Core desktop, extra apps, optional tools
+- Browser and file manager
+- Any extra Debian packages
+- Non-free firmware
+- Disk mode
+- “Ready to transition?”
 
 Normal install **does not touch your disks**.  
-Disk tools are only in Advanced and ask you to type a warning phrase.
+Disk tools are in Advanced and need a clear tick-box warning. No typing games.
 
 ### 4. Log out and back in
 
@@ -113,7 +132,7 @@ Boot the live USB, connect to Wi-Fi, open a terminal, clone the repo, and run:
 sudo ./install.sh
 ```
 
-If the live session has no window manager yet, start one first or use a Debian live desktop image. The installer is a GTK app, so it needs X11.
+If the live session has no window manager, choose **2) Terminal installer**. It works from a plain console and installs the whole desktop itself.
 
 ---
 

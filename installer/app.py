@@ -765,6 +765,9 @@ class AdvancedPage(Page):
         self.target_grid.attach(self.format_home, 1, 5, 1, 1)
         inner.pack_start(self.target_grid, False, False, 0)
 
+        self.skipped_label = _label("", wrap=True)
+        inner.pack_start(self.skipped_label, False, False, 0)
+
         self.ack_check = Gtk.CheckButton()
         self.ack_label = _label("", markup=True, wrap=True)
         self.ack_check.add(self.ack_label)
@@ -788,20 +791,28 @@ class AdvancedPage(Page):
 
     def _load_devices(self) -> None:
         try:
-            devices = disks.list_devices()
+            devices, skipped = disks.selectable_devices()
         except disks.DiskError as exc:
             self.preview_view.get_buffer().set_text(f"Could not list devices: {exc}")
             return
         for combo in (self.disk_combo, self.root_combo, self.efi_combo, self.home_combo):
             combo.remove_all()
         for device in devices:
+            note = disks.device_warning(device)
+            text = device.display + (f"  [{note}]" if note else "")
             if device.type == "disk":
-                self.disk_combo.append(device.path, device.label)
+                self.disk_combo.append(device.path, text)
             elif device.type == "part":
                 for combo in (self.root_combo, self.efi_combo, self.home_combo):
-                    combo.append(device.path, device.label)
+                    combo.append(device.path, text)
+        if skipped:
+            self.skipped_label.set_label(
+                "Hidden for safety: " + "; ".join(skipped)
+            )
+        else:
+            self.skipped_label.set_label("")
         self.devices_loaded = True
-        log(f"Disk detection listed {len(devices)} device(s)")
+        log(f"Disk detection offered {len(devices)} device(s), hid {len(skipped)}")
 
     def _mode(self) -> str:
         return self.selected_mode

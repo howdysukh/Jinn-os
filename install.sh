@@ -69,14 +69,17 @@ else
 fi
 
 if [[ -z "$mode" ]]; then
-  if [[ -t 0 ]] || [[ -r /dev/tty ]]; then
-    exec 3</dev/tty
+  tty_ready=0
+  if exec 3<>/dev/tty 2>/dev/null; then
+    tty_ready=1
+  fi
+  if (( tty_ready )); then
     printf '\n[jinn-os] How do you want to install?\n' >&3
     printf '  1) Graphical installer  - nicer, needs a desktop\n' >&3
     printf '  2) Terminal installer   - bare metal, no desktop needed\n' >&3
     printf 'Choose 1 or 2 [1]: ' >&3
     IFS= read -r choice <&3 || choice=""
-    exec 3<&-
+    exec 3<&- 3>&-
     case "$choice" in
       1|"") mode="gui" ;;
       2) mode="cli" ;;

@@ -17,6 +17,9 @@ while IFS= read -r f; do
     python3 -m py_compile "$f" || bad "python syntax: ${f#$ROOT/}"
 done < <(find "$ROOT" -type f -name '*.py' -not -path '*/.git/*')
 
+note "checking disk workflow with mock commands"
+python3 "$ROOT/tests/test_disks_mock.py" || bad "disk workflow mock tests"
+
 note "checking YAML manifests"
 python3 - "$ROOT" <<'PY' || bad "YAML manifests"
 import sys

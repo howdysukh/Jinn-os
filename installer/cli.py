@@ -240,10 +240,13 @@ class TerminalInstaller:
         action = "ERASE ALL DATA ON" if self.disk_mode == "erase" else "MODIFY PARTITIONS ON"
         say(f"    {RED}{BOLD}Warning: this will {action} the selected disk.{RESET}")
 
-        devices = disks.list_devices()
+        devices, skipped = disks.selectable_devices(auto_only=self.auto_yes)
         for device in devices:
-            extra = f" mounted:{device.mountpoint}" if device.mountpoint else ""
-            say(f"      {device.path}  {device.label}{extra}")
+            note = disks.device_warning(device)
+            text = device.display + (f"  [{note}]" if note else "")
+            say(f"      {text}")
+        if skipped:
+            say(f"    {DIM}Hidden for safety: {'; '.join(skipped)}{RESET}")
 
         try:
             self.disk_plan = self._build_plan(devices)
@@ -265,7 +268,7 @@ class TerminalInstaller:
         matches = [d for d in devices if d.type == kind]
         if not matches:
             raise disks.DiskError(f"No {label} was found.")
-        options = [(d.path, f"{d.path} — {d.label}") for d in matches]
+        options = [(d.path, d.display) for d in matches]
         return ask_choice(label, options, self.auto_yes)
 
     def _build_plan(self, devices: Iterable[disks.Device]) -> list[disks.PlanStep]:

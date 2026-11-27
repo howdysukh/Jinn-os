@@ -126,6 +126,13 @@ class TerminalInstaller:
             say("  No problem. Nothing was changed.", DIM)
             return 0
 
+        if disks.is_live_media():
+            say(
+                "  Note: this sets up the live session you booted. "
+                "It does not install a fresh Debian base onto another disk.",
+                DIM,
+            )
+
         self.hardware_page()
         self.applications_page()
         self.more_apps_page()

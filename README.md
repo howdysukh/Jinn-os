@@ -134,6 +134,8 @@ sudo ./install.sh
 
 If the live session has no window manager, choose **2) Terminal installer**. It works from a plain console and installs the whole desktop itself.
 
+Important: this sets up the Debian session you are running. It does not install a fresh Debian base system onto another disk. If you want Jinn on a new machine, install Debian first, then run this installer inside that Debian system.
+
 ---
 
 ## After install

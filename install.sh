@@ -26,10 +26,12 @@ EOF
 
 mode=""
 want_help=0
+dry_run=0
 for arg in "$@"; do
   case "$arg" in
     --cli) mode="cli" ;;
     --gui) mode="gui" ;;
+    --dry-run) dry_run=1 ;;
     -h|--help) want_help=1 ;;
   esac
 done
@@ -88,6 +90,10 @@ if [[ -z "$mode" ]]; then
   else
     mode="gui"
   fi
+fi
+
+if (( dry_run )); then
+  log "TEST MODE: nothing will be installed. Remove --dry-run for a real install."
 fi
 
 required_packages=(python3-yaml)

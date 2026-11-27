@@ -16,6 +16,7 @@ from typing import Iterable, Sequence
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import apt as aptmod
@@ -1167,7 +1168,11 @@ class JinnInstaller(Gtk.Application):
         self.next_button.connect("clicked", self._on_next)
         self.quit_button = Gtk.Button(label="Quit")
         self.quit_button.connect("clicked", self._on_quit)
-        self.dry_label = _label("TEST MODE", bold=True, wrap=False)
+        self.dry_label = _label(
+            "<span foreground='#e06c75'><b>NOTHING WILL BE INSTALLED</b></span>",
+            markup=True,
+            wrap=False,
+        )
         self.dry_label.set_visible(self.dry_run)
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
@@ -1209,7 +1214,7 @@ class JinnInstaller(Gtk.Application):
         else:
             self.next_button.set_label("Next")
 
-    def _on_next(self, _button: Gtk.Button) -> None:
+    def _on_next(self, _button: Gtk.Button | None = None) -> None:
         if self.current == "done":
             self.quit()
             return

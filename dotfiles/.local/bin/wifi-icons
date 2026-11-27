@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Regenerate nm-applet's WiFi icons with the active Desktop theme accent colour."""
+import configparser
+import os
+import subprocess
+import time
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path.home() / ".local/share/desktop-themes"
+PNG_DIR = Path("/usr/share/icons/hicolor/22x22/apps")
+SVG_DIR = Path("/usr/share/icons/hicolor/scalable/apps")
+LEVELS = {"00": 0, "25": 1, "50": 2, "75": 3, "100": 4}
+
+
+def accent():
+    name = (ROOT / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(ROOT / "themes" / name / "polybar.ini")
+    return cp["colors"]["accent"].strip()
+
+
+def rgba(color, alpha=255):
+    h = color.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) + (alpha,)
+
+
+def make_png(level, color, path):
+    scale = 4
+    im = Image.new("RGBA", (22 * scale, 22 * scale), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(im)
+    cx, cy = 11 * scale, 17.2 * scale
+    arcs = ((4.2 * scale, 1), (7.2 * scale, 2), (10.2 * scale, 3))
+    for radius, needed in arcs:
+        if level >= needed:
+            fill, width = rgba(color), int(2.15 * scale)
+        else:
+            fill, width = rgba(color, 50), int(1.8 * scale)
+        draw.arc((cx - radius, cy - radius, cx + radius, cy + radius),
+                 start=205, end=335, fill=fill, width=width)
+    r = 1.9 * scale
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=rgba(color))
+    im.resize((22, 22), Image.Resampling.LANCZOS).save(path)
+
+
+def make_svg(level, color, path):
+    arcs = (
+        ("M 5.8 10.4 A 3.2 3.2 0 0 1 10.2 10.4", 1),
+        ("M 3.9 8.3 A 5.4 5.4 0 0 1 12.1 8.3", 2),
+        ("M 2.0 6.2 A 7.6 7.6 0 0 1 14.0 6.2", 3),
+    )
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">',
+        f'<g fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round">',
+    ]
+    for d, needed in arcs:
+        opacity = "1" if level >= needed else "0.18"
+        parts.append(f'<path d="{d}" opacity="{opacity}"/>')
+    parts.append(f'</g><circle cx="8" cy="12.8" r="1.5" fill="{color}"/></svg>')
+    path.write_text("\n".join(parts) + "\n")
+
+
+def restart_applet():
+    uid = str(os.getuid())
+    running = subprocess.run(["pgrep", "-u", uid, "-x", "nm-applet"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if running.returncode != 0:
+        return
+    subprocess.run(["pkill", "-u", uid, "-x", "nm-applet"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.4)
+    subprocess.Popen(["nm-applet"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def main():
+    color = accent()
+    for name, level in LEVELS.items():
+        for suffix in ("", "-secure"):
+            make_png(level, color, PNG_DIR / f"nm-signal-{name}{suffix}.png")
+            make_svg(level, color, SVG_DIR / f"nm-signal-{name}{suffix}-symbolic.svg")
+    restart_applet()
+    print(f"WiFi icons themed with {color}")
+
+
+if __name__ == "__main__":
+    main()

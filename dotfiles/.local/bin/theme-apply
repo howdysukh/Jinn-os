@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Regenerate the desktop from ~/.config/desktop/settings.conf and restart components.
+set -e
+exec desktop-theme apply "$(desktop-theme current)"

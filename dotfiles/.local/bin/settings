@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Launch the third-party XFCE Settings Manager as the desktop user.
+set -u
+export XDG_CURRENT_DESKTOP=XFCE
+exec xfce4-settings-manager "$@"

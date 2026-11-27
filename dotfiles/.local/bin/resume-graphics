@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Restore the panel, window manager and shell overlays after suspend/resume.
+# Called by /usr/lib/systemd/system-sleep/desktop-graphics.
+export DISPLAY=:0
+export XAUTHORITY={{JINN_HOME}}/.Xauthority
+export XDG_RUNTIME_DIR=/run/user/1000
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+export HOME={{JINN_HOME}}
+export PATH={{JINN_HOME}}/.local/bin:/usr/bin:/bin
+
+log() { /usr/bin/logger -t desktop-resume-graphics -- "$*" 2>/dev/null || true; }
+
+log "start"
+
+# Wait briefly for X/DRM to become usable again.
+for _ in 1 2 3 4 5; do
+    xrandr --query >/dev/null 2>&1 && break
+    sleep 0.4
+done
+
+if ! xrandr --query >/dev/null 2>&1; then
+    log "X unreachable; skipping"
+    exit 0
+fi
+
+# Force a real modeset, then hard-reset the panel with a DPMS cycle.
+xrandr --fb 1366x768 >/dev/null 2>&1 || true
+output=$(xrandr --query 2>/dev/null | awk '/ connected/{print $1; exit}')
+if [ -n "$output" ]; then
+    xrandr --output "$output" --off >/dev/null 2>&1 || true
+    sleep 0.3
+    xrandr --output "$output" --auto --primary --pos 0x0 >/dev/null 2>&1 || \
+        xrandr --output "$output" --mode 1366x768 --pos 0x0 --primary >/dev/null 2>&1 || \
+        xrandr --output "$output" --auto >/dev/null 2>&1 || true
+    xrandr --output "$output" --mode 1366x768 --rate 59.97 --pos 0x0 --primary >/dev/null 2>&1 || true
+    log "hard reset $output 1366x768"
+else
+    log "no connected output found"
+fi
+
+xset dpms force on >/dev/null 2>&1 || true
+xset s 300 dpms 600 900 1200 >/dev/null 2>&1 || true
+xrefresh >/dev/null 2>&1 || true
+
+# Rebuild window-manager state and overlays after the modeset.
+i3-msg restart >/dev/null 2>&1 || true
+sleep 0.3
+
+polybar-msg cmd restart >/dev/null 2>&1 || true
+
+pkill -x picom >/dev/null 2>&1 || true
+sleep 0.3
+setsid picom --config "$HOME/.config/picom/picom.conf" -b >/dev/null 2>&1 </dev/null &
+
+if [ -f "$HOME/.config/systemd/user/shell-ui.service" ]; then
+    shellui restart >/dev/null 2>&1 || true
+else
+    pkill -f '[d]esktop-shell-ui' >/dev/null 2>&1 || true
+    sleep 0.2
+    setsid desktop-shell-ui >/dev/null 2>&1 </dev/null &
+fi
+
+log "done"
+exit 0

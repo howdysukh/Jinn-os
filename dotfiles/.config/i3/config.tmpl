@@ -1,0 +1,179 @@
+# Desktop tiling desktop — i3 configuration
+
+set $mod Mod1
+set $alt Mod4
+
+font pango:JetBrains Mono 10
+
+# Gaps, borders, colours
+gaps inner 8
+gaps outer 10
+new_window pixel 2
+new_float pixel 2
+hide_edge_borders smart
+default_border pixel 2
+default_floating_border pixel 2
+
+client.focused          __ACCENT__ __BG__ __FG__     __ACCENT__
+client.focused_inactive __SURFACE__ __BG__ __DIM__   __SURFACE__
+client.unfocused        __SURFACE__ __BG__ __DIM__   __SURFACE__
+client.urgent           __URGENT__ __BG__ __FG__     __URGENT__
+client.placeholder      __BG__ __BG__ __FG__ __BG__
+client.background       __BG__
+
+floating_modifier $mod
+tiling_drag modifier titlebar
+
+# ---- Applications -------------------------------------------------------
+bindsym $mod+Return exec kitty
+bindsym $mod+d exec --no-startup-id rofi -show drun
+bindsym $mod+Shift+d exec --no-startup-id rofi -show run
+bindsym $mod+Tab exec --no-startup-id rofi -show window
+bindsym $mod+o exec --no-startup-id thunar
+bindsym $mod+b exec --no-startup-id chromium
+bindsym $mod+Shift+t exec --no-startup-id desktop-theme menu
+bindsym $mod+Shift+p exec --no-startup-id desktop-power-menu
+bindsym $mod+Shift+x exec --no-startup-id desktop-lock
+bindsym $mod+Shift+b exec --no-startup-id desktop-boot-animation
+bindsym $alt+v exec --no-startup-id desktop-clipboard-show
+bindsym $alt+n exec --no-startup-id desktop-dock-peek
+bindsym $mod+f exec fullscreen toggle
+bindsym $mod+space exec --no-startup-id start-menu
+bindsym $mod+Shift+s exec --no-startup-id settings
+
+# Super-key aliases for the most common actions
+bindsym $alt+Return exec kitty
+bindsym $alt+d exec --no-startup-id rofi -show drun
+bindsym $alt+Shift+t exec --no-startup-id theme-menu
+bindsym $alt+space exec --no-startup-id start-menu
+bindsym $alt+Shift+s exec --no-startup-id settings
+
+# ---- Screenshots --------------------------------------------------------
+bindsym Print exec --no-startup-id desktop-screenshot
+bindsym Shift+Print exec --no-startup-id desktop-screenshot select
+
+# ---- Audio / brightness -------------------------------------------------
+bindsym XF86AudioRaiseVolume exec --no-startup-id desktop-volume up
+bindsym XF86AudioLowerVolume exec --no-startup-id desktop-volume down
+bindsym XF86AudioMute exec --no-startup-id desktop-volume mute
+bindsym XF86AudioMicMute exec --no-startup-id pactl set-source-mute @DEFAULT_SOURCE@ toggle
+bindsym XF86MonBrightnessUp exec --no-startup-id desktop-brightness up
+bindsym XF86MonBrightnessDown exec --no-startup-id desktop-brightness down
+# Requested plain-key shortcuts
+bindsym F6 exec --no-startup-id desktop-brightness down
+bindsym F7 exec --no-startup-id desktop-brightness up
+bindsym F8 exec --no-startup-id desktop-volume mute
+bindsym F9 exec --no-startup-id desktop-volume down
+bindsym F10 exec --no-startup-id desktop-volume up
+
+# ---- Focus ---------------------------------------------------------------
+bindsym $mod+j focus left
+bindsym $mod+k focus down
+bindsym $mod+l focus up
+bindsym $mod+semicolon focus right
+bindsym $mod+Left focus left
+bindsym $mod+Down focus down
+bindsym $mod+Up focus up
+bindsym $mod+Right focus right
+
+# ---- Move ----------------------------------------------------------------
+bindsym $mod+Shift+j move left
+bindsym $mod+Shift+k move down
+bindsym $mod+Shift+l move up
+bindsym $mod+Shift+semicolon move right
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Down move down
+bindsym $mod+Shift+Up move up
+bindsym $mod+Shift+Right move right
+
+# ---- Layout --------------------------------------------------------------
+bindsym $mod+h split h
+bindsym $mod+v split v
+bindsym $mod+s layout stacking
+bindsym $mod+w layout tabbed
+bindsym $mod+e layout toggle split
+bindsym $mod+Shift+space floating toggle
+bindsym $mod+a focus parent
+
+# ---- Workspaces ----------------------------------------------------------
+# Four card suits for the everyday desktops, plain numbers for the rest.
+set $ws1 "♠"
+set $ws2 "♥"
+set $ws3 "♣"
+set $ws4 "♦"
+set $ws5 "5"
+set $ws6 "6"
+set $ws7 "7"
+set $ws8 "8"
+set $ws9 "9"
+
+# Keep the four suit workspaces present (and on the laptop display) so the bar
+# always shows ♠ ♥ ♣ ♦, even when they are empty.
+workspace $ws1 output eDP-1
+workspace $ws2 output eDP-1
+workspace $ws3 output eDP-1
+workspace $ws4 output eDP-1
+
+bindsym $mod+1 workspace $ws1
+bindsym $mod+2 workspace $ws2
+bindsym $mod+3 workspace $ws3
+bindsym $mod+4 workspace $ws4
+bindsym $mod+5 workspace $ws5
+bindsym $mod+6 workspace $ws6
+bindsym $mod+7 workspace $ws7
+bindsym $mod+8 workspace $ws8
+bindsym $mod+9 workspace $ws9
+bindsym $mod+Shift+1 move container to workspace $ws1
+bindsym $mod+Shift+2 move container to workspace $ws2
+bindsym $mod+Shift+3 move container to workspace $ws3
+bindsym $mod+Shift+4 move container to workspace $ws4
+bindsym $mod+Shift+5 move container to workspace $ws5
+bindsym $mod+Shift+6 move container to workspace $ws6
+bindsym $mod+Shift+7 move container to workspace $ws7
+bindsym $mod+Shift+8 move container to workspace $ws8
+bindsym $mod+Shift+9 move container to workspace $ws9
+
+# ---- Resize mode ---------------------------------------------------------
+mode "resize" {
+    bindsym j resize shrink width 10 px or 10 ppt
+    bindsym k resize grow height 10 px or 10 ppt
+    bindsym l resize shrink height 10 px or 10 ppt
+    bindsym semicolon resize grow width 10 px or 10 ppt
+    bindsym Left resize shrink width 10 px or 10 ppt
+    bindsym Down resize grow height 10 px or 10 ppt
+    bindsym Up resize shrink height 10 px or 10 ppt
+    bindsym Right resize grow width 10 px or 10 ppt
+    bindsym Return mode default
+    bindsym Escape mode default
+    bindsym $mod+r mode default
+}
+bindsym $mod+r mode resize
+
+# ---- Session -------------------------------------------------------------
+bindsym $mod+Shift+c reload
+bindsym $mod+Shift+r restart
+bindsym $mod+Shift+q kill
+bindsym $mod+m exec --no-startup-id desktop-windowctl max
+bindsym $mod+Shift+m exec --no-startup-id desktop-windowctl min
+bindsym $mod+n exec --no-startup-id desktop-windowctl restore
+bindsym $mod+Shift+e exec "i3-nagbar -t warning -m 'Exit this i3 session?' -B 'Yes, exit' 'i3-msg exit'"
+
+# ---- Floating windows ----------------------------------------------------
+for_window [class="rofi|Rofi|dunst|Dunst"] floating enable
+for_window [window_role="pop-up|dialog"] floating enable
+for_window [class="Nm-applet|nm-applet"] floating enable
+for_window [class="Desktop-shell-ui" title="Power"] floating enable, border none, resize set 360 290, move position center
+
+# ---- Startup (exec = only on i3 start, not on reload) -------------------
+exec --no-startup-id desktop-theme startup
+exec --no-startup-id polybar desktop
+exec --no-startup-id picom --config {{JINN_HOME}}/.config/picom/picom.conf -b
+exec --no-startup-id dunst
+exec_always --no-startup-id desktop-controls-daemon --daemon
+exec_always --no-startup-id desktop-gestures
+exec --no-startup-id nm-applet
+exec --no-startup-id xfsettingsd
+exec --no-startup-id system-widget
+exec --no-startup-id xss-lock --transfer-sleep-lock -- desktop-lock --nofork
+exec --no-startup-id xset s 300 dpms 600 900 1200
+exec --no-startup-id sh -c 'sleep 4; desktop-fix-audio'

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Open the theme chooser.
+exec theme menu

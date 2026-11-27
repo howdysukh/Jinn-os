@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Print one themed card-suit workspace button for Polybar."""
+import configparser
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path.home() / ".local/share/desktop-themes"
+
+
+def active_workspace():
+    try:
+        raw = subprocess.run(["i3-msg", "-t", "get_workspaces"],
+                             capture_output=True, text=True, timeout=2).stdout
+        for ws in json.loads(raw):
+            if ws.get("focused"):
+                return ws.get("name", "")
+    except Exception:
+        pass
+    return ""
+
+
+def palette():
+    name = (ROOT / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(ROOT / "themes" / name / "polybar.ini")
+    c = cp["colors"]
+    return c["bg"], c["fg"], c["dim"], c["accent"]
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("Usage: desktop-workspace-icon SUIT", file=sys.stderr)
+        return 2
+    suit = sys.argv[1]
+    bg, fg, dim, accent = palette()
+    active = active_workspace()
+    if suit == active:
+        print(f"%{{B{accent}}}%{{F{bg}}}  {suit}  %{{B-}}%{{F-}}")
+    elif active:
+        print(f"%{{F{dim}}}  {suit}  %{{F-}}")
+    else:
+        print(f"%{{F{fg}}}  {suit}  %{{F-}}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

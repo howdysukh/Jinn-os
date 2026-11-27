@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Wake the already-running shell UI's clipboard card with almost no latency.
+trigger="${XDG_RUNTIME_DIR:-/tmp}/desktop-clipboard-trigger"
+printf '%s\n' "$(date +%s%N)" > "$trigger"

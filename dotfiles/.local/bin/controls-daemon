@@ -1,0 +1,627 @@
+#!/usr/bin/env python3
+"""Small themed GTK popups for volume, brightness, calendar and clipboard."""
+import configparser
+import datetime
+import fcntl
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+SOCKET_PATH = RUNTIME / "desktop-controls.sock"
+SPAWN_LOCK = RUNTIME / "desktop-controls.spawn.lock"
+PID_FILE = RUNTIME / "desktop-controls.pid"
+
+
+def _daemon_socket():
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(0.2)
+        sock.connect(str(SOCKET_PATH))
+        return sock
+    except OSError:
+        return None
+
+
+def _spawn_daemon():
+    """Start one resident control daemon; serialise simultaneous callers."""
+    try:
+        fd = os.open(str(SPAWN_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if _daemon_socket():
+            return
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(
+            [str(Path(__file__).resolve()), "--daemon"],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=os.environ.copy(),
+        )
+        for _ in range(30):
+            time.sleep(0.05)
+            sock = _daemon_socket()
+            if sock:
+                sock.close()
+                return
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def _notify_daemon(kind, osd=False):
+    """Hand the request to the resident daemon without importing GTK."""
+    sock = _daemon_socket()
+    if sock is None:
+        _spawn_daemon()
+        sock = _daemon_socket()
+    if sock is None:
+        return False
+    try:
+        sock.sendall(f"{kind} {'osd' if osd else 'show'}\n".encode())
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+# The bar's clipboard button must feel instant: hand off to the already-running
+# shell UI instead of paying GTK import cost on every click.
+if len(sys.argv) > 1 and sys.argv[1] == "clipboard":
+    try:
+        shell_alive = subprocess.run(
+            ["pgrep", "-u", str(os.getuid()), "-f", "[d]esktop-shell-ui"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1,
+        ).returncode == 0
+    except Exception:
+        shell_alive = False
+    if shell_alive:
+        trigger = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "desktop-clipboard-trigger"
+        try:
+            trigger.write_text(f"{time.time_ns()}\n")
+            raise SystemExit(0)
+        except Exception:
+            pass
+
+# All popups are served by a resident GTK process: clients only send a short
+# socket message, so clicks and media keys never pay Python/GTK import cost.
+if len(sys.argv) > 1 and "--daemon" not in sys.argv:
+    _kind = sys.argv[1]
+    if _kind in ("volume", "brightness", "calendar", "clipboard") and _notify_daemon(
+        _kind, "--osd" in sys.argv[1:]
+    ):
+        raise SystemExit(0)
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+ROOT = Path.home() / ".local/share/desktop-themes"
+CLIPBOARD_FILE = Path.home() / ".local/state/desktop-clipboard/history.json"
+
+
+def colors():
+    name = (ROOT / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(ROOT / "themes" / name / "polybar.ini")
+    c = cp["colors"]
+    return {k: c[k] for k in ("bg", "fg", "dim", "accent", "accent2", "surface", "urgent")}
+
+
+def rgb(hexstr):
+    h = hexstr.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def rgba_css(hexstr, alpha=0.94):
+    r, g, b = rgb(hexstr)
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
+def out(cmd, timeout=2):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception:
+        return ""
+
+
+def silent_env():
+    env = os.environ.copy()
+    env["Desktop_NO_OSD"] = "1"
+    return env
+
+
+class Popup(Gtk.Window):
+    def __init__(self, title, width=300, osd=False, daemon=False, autoshow=True):
+        Gtk.Window.__init__(self, type=Gtk.WindowType.TOPLEVEL)
+        self.c = colors()
+        self.osd = osd
+        self.daemon = daemon
+        self.autoshow = autoshow
+        self.set_title(title)
+        self.set_decorated(False)
+        self.set_app_paintable(True)
+        self.set_resizable(False)
+        visual = Gdk.Screen.get_default().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        if osd:
+            self.set_accept_focus(False)
+            self.set_focus_on_map(False)
+        self.set_size_request(width, -1)
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", self.on_focus_out)
+        self.connect("focus-in-event", self.on_focus_in)
+        self.connect("destroy", self.on_destroy)
+        self._close_id = None
+        self._poll_id = None
+
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.box.set_border_width(16)
+        self.add(self.box)
+
+        label = Gtk.Label(label=f"<b>{title}</b>", use_markup=True)
+        label.set_xalign(0)
+        self.box.add(label)
+
+    def style(self):
+        css = f"""
+        window {{
+            background-color: {rgba_css(self.c['bg'], 0.96)};
+            border: 1px solid {self.c['accent']};
+            border-radius: 14px;
+        }}
+        label {{ color: {self.c['fg']}; font-family: 'JetBrains Mono'; font-size: 10pt; }}
+        button {{
+            background-color: {self.c['surface']};
+            color: {self.c['fg']};
+            border: 1px solid {self.c['accent']};
+            border-radius: 8px;
+            padding: 4px 10px;
+        }}
+        button:hover {{ background-color: {self.c['accent']}; color: {self.c['bg']}; }}
+        listbox {{ background-color: {rgba_css(self.c['bg'], 0.96)}; }}
+        row {{ background-color: {rgba_css(self.c['surface'], 0.9)}; }}
+        scale {{ background-color: {self.c['bg']}; }}
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode())
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def on_destroy(self, *_):
+        if self.daemon:
+            self.hide_popup()
+        else:
+            Gtk.main_quit()
+
+    def close(self):
+        if self.daemon:
+            self.hide_popup()
+        else:
+            self.destroy()
+
+    def show_popup(self, osd=None):
+        if osd is not None:
+            self.osd = osd
+        refresh = getattr(self, "poll_external", None)
+        screen = Gdk.Screen.get_default()
+        self.move(max(12, screen.get_width() - 322), 40)
+        self.show_all()
+        self.present()
+        if refresh:
+            # Map the window first; refresh from the cached/async path afterwards.
+            def refresh_once():
+                refresh()
+                return False
+            GLib.idle_add(refresh_once)
+        if self._close_id:
+            GLib.source_remove(self._close_id)
+            self._close_id = None
+        if self.osd:
+            self.set_accept_focus(False)
+            self.set_focus_on_map(False)
+            self.auto_close(1700)
+        else:
+            self.set_accept_focus(True)
+            self.set_focus_on_map(True)
+        if self._poll_id is None and refresh:
+            self._poll_id = GLib.timeout_add(250, self.poll_external)
+
+    def hide_popup(self):
+        if self._close_id:
+            GLib.source_remove(self._close_id)
+            self._close_id = None
+        if self._poll_id:
+            GLib.source_remove(self._poll_id)
+            self._poll_id = None
+        self.hide()
+
+    def place(self):
+        if self.autoshow:
+            self.show_popup()
+        else:
+            self.hide()
+
+    def auto_close(self, ms):
+        if self._close_id:
+            GLib.source_remove(self._close_id)
+
+        def close():
+            self._close_id = None
+            self.hide_popup()
+            return False
+
+        self._close_id = GLib.timeout_add(ms, close)
+
+    def on_key(self, widget, event):
+        if event.keyval == Gdk.keyval_from_name("Escape"):
+            self.close()
+            return True
+        return False
+
+    def on_focus_out(self, widget, event):
+        if self.osd:
+            return False
+        self._close_id = GLib.timeout_add(350, self._maybe_close)
+        return False
+
+    def on_focus_in(self, widget, event):
+        if self._close_id:
+            GLib.source_remove(self._close_id)
+            self._close_id = None
+        return False
+
+    def _maybe_close(self):
+        if not self.is_active():
+            self.close()
+        self._close_id = None
+        return False
+
+
+class VolumePopup(Popup):
+    def __init__(self, osd=False, daemon=False, autoshow=True):
+        Popup.__init__(self, "Volume", 300, osd, daemon, autoshow)
+        self._setting = False
+        self._pending = None
+        value = self.current_volume()
+
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.scale.set_value(value)
+        self.scale.set_hexpand(True)
+        self.scale.connect("value-changed", self.on_scale)
+
+        self.pct = Gtk.Label(label=f"{value}%")
+        self.mute = Gtk.Button(label="Mute")
+        self.mute.connect("clicked", self.on_mute)
+        self.refresh_mute()
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        row.add(self.scale)
+        row.add(self.pct)
+        self.box.add(row)
+        self.box.add(self.mute)
+        self.style()
+        self.place()
+
+    @staticmethod
+    def current_volume():
+        raw = out(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+        match = re.search(r"(\d+)%", raw)
+        return min(100, max(0, int(match.group(1)))) if match else 50
+
+    def on_scale(self, scale):
+        if self._setting:
+            return
+        value = int(scale.get_value())
+        self.pct.set_text(f"{value}%")
+        if self._pending:
+            GLib.source_remove(self._pending)
+        self._pending = GLib.timeout_add(120, self.apply_value, value)
+
+    def apply_value(self, value):
+        self._pending = None
+        subprocess.Popen(
+            ["desktop-volume", "set", f"{value}%"],
+            env=silent_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return False
+
+    def refresh_mute(self):
+        muted = "yes" in out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"])
+        self.mute.set_label("Unmute" if muted else "Mute")
+
+    def on_mute(self, button):
+        subprocess.Popen(
+            ["desktop-volume", "mute"],
+            env=silent_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        GLib.timeout_add(180, self.refresh_mute)
+
+    def poll_external(self):
+        value = self.current_volume()
+        if int(self.scale.get_value()) != value:
+            self._setting = True
+            self.scale.set_value(value)
+            self._setting = False
+            self.pct.set_text(f"{value}%")
+        self.refresh_mute()
+        return True
+
+
+class BrightnessPopup(Popup):
+    def __init__(self, osd=False, daemon=False, autoshow=True):
+        Popup.__init__(self, "Brightness", 300, osd, daemon, autoshow)
+        self._setting = False
+        self._pending = None
+        value = self.current_brightness()
+
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.scale.set_value(value)
+        self.scale.set_hexpand(True)
+        self.scale.connect("value-changed", self.on_scale)
+        self.pct = Gtk.Label(label=f"{value}%")
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        row.add(self.scale)
+        row.add(self.pct)
+        self.box.add(row)
+        self.style()
+        self.place()
+
+    @staticmethod
+    def current_brightness():
+        try:
+            cur = int(out(["brightnessctl", "get"]) or 0)
+            maximum = int(out(["brightnessctl", "max"]) or 1)
+            return min(100, max(0, int(cur * 100 / maximum))) if maximum else 50
+        except (ValueError, ZeroDivisionError):
+            return 50
+
+    def on_scale(self, scale):
+        if self._setting:
+            return
+        value = int(scale.get_value())
+        self.pct.set_text(f"{value}%")
+        if self._pending:
+            GLib.source_remove(self._pending)
+        self._pending = GLib.timeout_add(120, self.apply_value, value)
+
+    def apply_value(self, value):
+        self._pending = None
+        subprocess.Popen(
+            ["desktop-brightness", "set", f"{value}%"],
+            env=silent_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return False
+
+    def poll_external(self):
+        value = self.current_brightness()
+        if int(self.scale.get_value()) != value:
+            self._setting = True
+            self.scale.set_value(value)
+            self._setting = False
+            self.pct.set_text(f"{value}%")
+        return True
+
+
+class CalendarPopup(Popup):
+    def __init__(self, daemon=False, autoshow=True):
+        Popup.__init__(self, "Calendar", 300, daemon=daemon, autoshow=autoshow)
+        self.cal = Gtk.Calendar()
+        flags = Gtk.CalendarDisplayOptions.SHOW_HEADING | Gtk.CalendarDisplayOptions.SHOW_DAY_NAMES
+        self.cal.set_display_options(flags)
+        self.cal.connect("day-selected", self.on_day)
+        self.box.add(self.cal)
+
+        self.info = Gtk.Label(label="")
+        self.info.set_xalign(0)
+        self.box.add(self.info)
+
+        today = Gtk.Button(label="Today")
+        today.connect("clicked", self.on_today)
+        self.box.add(today)
+        self.on_day(self.cal)
+        self.style()
+        self.place()
+
+    def on_day(self, calendar):
+        year, month, day = calendar.get_date()
+        date = datetime.date(year, month + 1, day)
+        self.info.set_label(date.strftime("%A, %d %B %Y"))
+
+    def on_today(self, button):
+        now = datetime.date.today()
+        self.cal.select_month(now.month - 1, now.year)
+        self.cal.select_day(now.day)
+
+
+class ClipboardPopup(Popup):
+    def __init__(self, daemon=False, autoshow=True):
+        Popup.__init__(self, "Clipboard", 460, daemon=daemon, autoshow=autoshow)
+        self.box.set_spacing(8)
+        self.history = self.load_history()
+
+        if not self.history:
+            empty = Gtk.Label(label="Nothing copied yet")
+            empty.set_xalign(0)
+            self.box.add(empty)
+        else:
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroll.set_min_content_height(280)
+            listbox = Gtk.ListBox()
+            listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            for entry in self.history[:12]:
+                row = Gtk.Button(label=self.short(entry))
+                row.set_alignment(0.0, 0.5)
+                row.connect("clicked", self.on_copy, entry)
+                listbox.add(row)
+            scroll.add(listbox)
+            self.box.add(scroll)
+
+        hint = Gtk.Label(label="<i>Click an item to copy it back</i>", use_markup=True)
+        hint.set_xalign(0)
+        self.box.add(hint)
+        self.style()
+        self.place()
+
+    @staticmethod
+    def load_history():
+        try:
+            data = json.loads(CLIPBOARD_FILE.read_text())
+            return [str(item) for item in data if str(item).strip()][:30]
+        except Exception:
+            return []
+
+    @staticmethod
+    def short(text):
+        text = " ".join(text.split())
+        return text[:72] + ("…" if len(text) > 72 else "")
+
+    def on_copy(self, button, text):
+        proc = subprocess.Popen(
+            ["xclip", "-selection", "clipboard"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            proc.communicate(text.encode("utf-8"), timeout=2)
+        except Exception:
+            proc.kill()
+        self.close()
+
+
+class ControlDaemon:
+    """One resident GTK process with prebuilt volume/brightness windows."""
+
+    def __init__(self):
+        self.server = None
+        self.windows = {}
+
+    def start(self):
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        probe.settimeout(0.1)
+        try:
+            probe.connect(str(SOCKET_PATH))
+            probe.close()
+            return False
+        except OSError:
+            pass
+        finally:
+            try:
+                probe.close()
+            except OSError:
+                pass
+        try:
+            SOCKET_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.server.bind(str(SOCKET_PATH))
+            self.server.listen(8)
+            os.chmod(str(SOCKET_PATH), 0o600)
+        except OSError:
+            return False
+
+        self.windows = {
+            "volume": VolumePopup(daemon=True, autoshow=False),
+            "brightness": BrightnessPopup(daemon=True, autoshow=False),
+        }
+        GLib.io_add_watch(self.server.fileno(), GLib.IO_IN, self._on_request)
+        PID_FILE.write_text(str(os.getpid()))
+        signal.signal(signal.SIGTERM, self._on_term)
+        return True
+
+    def _on_term(self, *_):
+        Gtk.main_quit()
+        return True
+
+    def _on_request(self, _fd, _condition):
+        try:
+            conn, _addr = self.server.accept()
+        except OSError:
+            return True
+        try:
+            data = conn.recv(1024).decode("utf-8", "replace").strip()
+        except OSError:
+            data = ""
+        finally:
+            conn.close()
+        parts = data.split()
+        if parts and parts[0] in ("volume", "brightness", "calendar", "clipboard"):
+            GLib.idle_add(self.show, parts[0], "osd" in parts[1:])
+        return True
+
+    def show(self, kind, osd=False):
+        win = self.windows.get(kind)
+        if win is None:
+            factory = {"calendar": CalendarPopup, "clipboard": ClipboardPopup}.get(kind)
+            if factory is None:
+                return False
+            win = factory(daemon=True, autoshow=False)
+            self.windows[kind] = win
+        win.show_popup(osd)
+        return False
+
+    def cleanup(self):
+        if self.server is not None:
+            self.server.close()
+        try:
+            SOCKET_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            PID_FILE.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def main():
+    if "--daemon" in sys.argv[1:]:
+        daemon = ControlDaemon()
+        if not daemon.start():
+            return 0
+        Gtk.main()
+        daemon.cleanup()
+        return 0
+
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "volume"
+    osd = "--osd" in sys.argv[1:]
+    if cmd == "clipboard":
+        ClipboardPopup()
+    elif cmd == "volume":
+        VolumePopup(osd)
+    elif cmd == "brightness":
+        BrightnessPopup(osd)
+    elif cmd == "calendar":
+        CalendarPopup()
+    else:
+        print("Usage: desktop-controls {volume|brightness|calendar|clipboard} [--osd]", file=sys.stderr)
+        return 2
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

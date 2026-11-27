@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Change system volume and immediately sync the Polybar IPC icon + OSD.
+set -u
+export PATH="$HOME/.local/bin:$PATH"
+
+action="${1:-}"
+shift || true
+
+case "$action" in
+    up)    pactl set-sink-volume @DEFAULT_SINK@ +5% ;;
+    down)  pactl set-sink-volume @DEFAULT_SINK@ -5% ;;
+    mute)  pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
+    set)   pactl set-sink-volume @DEFAULT_SINK@ "${1:-0%}" ;;
+    *)     pactl set-sink-volume @DEFAULT_SINK@ "$action" ;;
+esac
+
+# The bar icon is a custom/ipc module, so this hook is effectively instant.
+polybar-msg action volume hook 0 >/dev/null 2>&1 || true
+
+if [ "${Desktop_NO_OSD:-0}" != "1" ]; then
+    # The resident control daemon reuses and refreshes its OSD window.
+    desktop-controls volume --osd >/dev/null 2>&1 || true
+fi

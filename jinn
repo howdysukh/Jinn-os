@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Small Jinn OS dispatcher for update, theme, and status commands."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+
+def config_home() -> Path:
+    """Return the per-user Jinn OS config directory."""
+    home = Path(os.environ.get("HOME") or Path.home())
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    return base / "jinn-os"
+
+
+def repository_root() -> Path:
+    """Locate the repository using the marker written by the installer."""
+    override = os.environ.get("JINN_ROOT")
+    if override:
+        return Path(override).expanduser().resolve()
+    marker = config_home() / "root.path"
+    if marker.is_file():
+        value = Path(marker.read_text(encoding="utf-8").strip()).expanduser()
+        if value.is_dir():
+            return value.resolve()
+    return Path(__file__).resolve().parent
+
+
+def main() -> int:
+    """Dispatch subcommands into their modules."""
+    root = repository_root()
+    sys.path.insert(0, str(root))
+
+    from installer import __version__  # noqa: E402
+    from installer import theme_cli  # noqa: E402
+    from installer.paths import config_dir, data_dir, state_dir  # noqa: E402
+    from updater import cli as update_cli  # noqa: E402
+
+    parser = argparse.ArgumentParser(prog="jinn", description="Jinn OS helper")
+    sub = parser.add_subparsers(dest="command")
+
+    update = sub.add_parser("update", help="Check or apply GitHub release updates")
+    update.add_argument("--check", action="store_true")
+    update.add_argument("--dry-run", action="store_true")
+    update.add_argument("--yes", action="store_true")
+    update.add_argument("--force", action="store_true")
+    update.add_argument("--channel", choices=("stable", "prerelease"))
+
+    sub.add_parser("status", help="Show local Jinn OS state")
+    sub.add_parser("theme", help="Manage community themes")
+    parser.add_argument("--version", action="version", version=f"jinn {__version__}")
+
+    argv = list(sys.argv[1:])
+    if argv and argv[0] == "theme":
+        return theme_cli.main(argv[1:])
+    args = parser.parse_args(argv)
+
+    if args.command == "update":
+        forwarded: list[str] = []
+        for flag in ("check", "dry_run", "yes", "force"):
+            if getattr(args, flag):
+                forwarded.append("--" + flag.replace("_", "-"))
+        if args.channel:
+            forwarded.extend(["--channel", args.channel])
+        return update_cli.main(forwarded)
+
+    if args.command == "status":
+        print(f"Jinn OS {__version__}")
+        print(f"Repository: {root}")
+        print(f"Config: {config_dir()}")
+        print(f"State: {state_dir()}")
+        print(f"Data: {data_dir()}")
+        return 0
+
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

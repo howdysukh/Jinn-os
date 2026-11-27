@@ -1,0 +1,133 @@
+name: core
+title: Core desktop
+description: The refined Jinn OS desktop, installed as currently shipped.
+packages:
+  - name: i3
+    description: Tiling window manager for X11
+    required: true
+    default: true
+    tags: [desktop, x11]
+  - name: polybar
+    description: Status bar and system widget host
+    required: true
+    default: true
+    tags: [desktop]
+  - name: rofi
+    description: Application launcher and dialogs
+    required: true
+    default: true
+    tags: [desktop]
+  - name: kitty
+    description: GPU-accelerated terminal
+    required: true
+    default: true
+    tags: [desktop]
+  - name: dunst
+    description: Notification daemon
+    required: true
+    default: true
+    tags: [desktop]
+  - name: picom
+    description: X11 compositor for gentle transparency and shadows
+    required: true
+    default: true
+    tags: [desktop]
+  - name: xfce4-settings
+    description: XFCE settings manager and xfsettingsd
+    required: true
+    default: true
+    tags: [desktop]
+  - name: libinput-tools
+    description: Gesture and input device tools
+    required: true
+    default: true
+    tags: [desktop, gestures]
+  - name: xdotool
+    description: X11 automation used by hover controls
+    required: true
+    default: true
+    tags: [desktop]
+  - name: wmctrl
+    description: Window and desktop control helper
+    required: true
+    default: true
+    tags: [desktop]
+  - name: x11-xserver-utils
+    description: X11 utilities including xrandr
+    required: true
+    default: true
+    tags: [desktop, x11]
+  - name: xclip
+    description: Clipboard bridge
+    required: true
+    default: true
+    tags: [desktop]
+  - name: network-manager-gnome
+    description: nm-applet for Wi-Fi and network control
+    required: true
+    default: true
+    tags: [desktop, wifi]
+  - name: gnome-keyring
+    description: Secret service for saved Wi-Fi credentials
+    required: true
+    default: true
+    tags: [desktop]
+  - name: i3lock
+    description: Lock screen helper
+    required: true
+    default: true
+    tags: [desktop]
+  - name: xss-lock
+    description: Locks the session on suspend and idle
+    required: true
+    default: true
+    tags: [desktop]
+  - name: playerctl
+    description: Media control for the system widget
+    required: true
+    default: true
+    tags: [desktop]
+  - name: brightnessctl
+    description: Brightness control for laptops
+    required: true
+    default: true
+    tags: [desktop, backlight]
+  - name: scrot
+    description: Screenshot helper
+    required: true
+    default: true
+    tags: [desktop]
+  - name: fonts-noto
+    description: Noto base fonts
+    required: true
+    default: true
+    tags: [desktop]
+  - name: fonts-noto-color-emoji
+    description: Color emoji font
+    required: true
+    default: true
+    tags: [desktop]
+  - name: fonts-liberation2
+    description: Metric-compatible desktop fonts
+    required: true
+    default: true
+    tags: [desktop]
+  - name: git
+    description: Required by the community theme command
+    required: true
+    default: true
+    tags: [desktop, themes]
+  - name: python3-gi
+    description: GTK Python bindings used by the installer
+    required: true
+    default: true
+  - name: python3-yaml
+    description: YAML parser used by manifests and the updater
+    required: true
+    default: true
+  - name: gir1.2-gtk-3.0
+    description: GTK 3 introspection bindings
+    required: true
+    default: true
+# The complete desktop, services, gestures, themes and launchers are installed
+# by copying the bundled `dotfiles/` tree into the target user's home.

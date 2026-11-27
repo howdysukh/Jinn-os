@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Desktop system monitor: below windows, above the wallpaper, theme-aware."""
+import ctypes
+from pathlib import Path
+
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gdk, Gtk
+import cairo
+from Xlib import Xatom, display
+
+ROOT = Path.home() / ".local/share/desktop-themes"
+FONT = "DejaVu Sans"
+MONO = "JetBrains Mono"
+PREV_CPU = None
+
+
+def palette():
+    theme = (ROOT / "current").read_text().strip() or "minimal-dark"
+    path = ROOT / "themes" / theme / "i3.conf"
+    values = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value.strip().strip('"')
+    return values
+
+
+def rgb(value, fallback="ffffff"):
+    value = value.lstrip("#")
+    if len(value) == 3:
+        value = "".join(c * 2 for c in value)
+    try:
+        return tuple(int(value[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        return rgb(fallback)
+
+
+def cpu_sample():
+    first = Path("/proc/stat").read_text().splitlines()[0].split()[1:9]
+    values = [int(v) for v in first]
+    idle = values[3] + values[4]
+    total = sum(values)
+    return idle, total
+
+
+def cpu_percent():
+    global PREV_CPU
+    current = cpu_sample()
+    if PREV_CPU is None:
+        PREV_CPU = current
+        return 0.0
+    idle_delta = current[0] - PREV_CPU[0]
+    total_delta = current[1] - PREV_CPU[1]
+    PREV_CPU = current
+    if total_delta <= 0:
+        return 0.0
+    return max(0.0, min(100.0, 100 * (1 - idle_delta / total_delta)))
+
+
+def memory_percent():
+    text = Path("/proc/meminfo").read_text()
+    total = int(next(line for line in text.splitlines() if line.startswith("MemTotal:")).split()[1])
+    available = int(next(line for line in text.splitlines() if line.startswith("MemAvailable:")).split()[1])
+    return 100 * (total - available) / total
+
+
+def disk_percent():
+    try:
+        import subprocess
+        out = subprocess.run(["df", "-P", "/"], capture_output=True, text=True).stdout.splitlines()[-1]
+        return float(out.split()[4].rstrip("%"))
+    except (IndexError, ValueError, OSError):
+        return 0.0
+
+
+def uptime_text():
+    try:
+        import subprocess
+        return subprocess.run(["uptime", "-p"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def rounded_rect(cr, x, y, width, height, radius):
+    cr.new_sub_path()
+    cr.arc(x + radius, y + radius, radius, 3.14159, 1.5708)
+    cr.arc(x + width - radius, y + radius, radius, 1.5708, 0)
+    cr.arc(x + width - radius, y + height - radius, radius, 0, -1.5708)
+    cr.arc(x + radius, y + height - radius, radius, -1.5708, -3.14159)
+    cr.close_path()
+
+
+def bar(cr, c, x, y, width, height, value):
+    cr.set_source_rgba(*rgb(c["SURFACE"]), 0.95)
+    rounded_rect(cr, x, y, width, height, height / 2)
+    cr.fill()
+    filled = max(2, width * value / 100)
+    cr.set_source_rgba(*rgb(c["ACCENT"]), 0.92)
+    rounded_rect(cr, x, y, filled, height, height / 2)
+    cr.fill()
+
+
+def draw(widget, cr, data=None):
+    width = widget.get_allocated_width()
+    height = widget.get_allocated_height()
+    c = palette()
+    cr.set_source_rgba(0, 0, 0, 0)
+    cr.paint()
+
+    cr.set_source_rgba(*rgb(c["BG"]), 0.86)
+    rounded_rect(cr, 1, 1, width - 2, height - 2, 12)
+    cr.fill()
+    cr.set_source_rgba(*rgb(c["ACCENT"]), 0.55)
+    cr.set_line_width(1.2)
+    rounded_rect(cr, 1, 1, width - 2, height - 2, 12)
+    cr.stroke()
+
+    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(11)
+    cr.set_source_rgba(*rgb(c["ACCENT"]), 1)
+    cr.move_to(14, 20)
+    cr.show_text("SYSTEM")
+
+    rows = [
+        ("CPU", cpu_percent()),
+        ("RAM", memory_percent()),
+        ("DSK", disk_percent()),
+    ]
+    for index, (label, value) in enumerate(rows):
+        y = 40 + index * 24
+        cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10)
+        cr.set_source_rgba(*rgb(c["DIM"]), 1)
+        cr.move_to(14, y + 8)
+        cr.show_text(label)
+        cr.select_font_face(MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10)
+        cr.set_source_rgba(*rgb(c["FG"]), 1)
+        cr.move_to(52, y + 8)
+        cr.show_text(f"{value:5.1f}%")
+        bar(cr, c, 94, y, width - 108, 8, value)
+
+    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(9)
+    cr.set_source_rgba(*rgb(c["DIM"]), 0.9)
+    cr.move_to(14, height - 10)
+    cr.show_text(uptime_text())
+
+
+def xid_of(window):
+    return window.get_window().get_xid()
+
+
+def set_override_redirect(window):
+    try:
+        d = display.Display()
+        target = d.create_resource_object("window", xid_of(window))
+        target.change_attributes(override_redirect=True)
+        d.sync()
+    except Exception:
+        pass
+
+
+def lower_window(window):
+    """Send a real XLowerWindow request so the widget sits under all apps."""
+    try:
+        xlib = ctypes.CDLL("libX11.so.6")
+        xlib.XOpenDisplay.restype = ctypes.c_void_p
+        dpy = xlib.XOpenDisplay(None)
+        if not dpy:
+            return
+        xlib.XLowerWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        xlib.XFlush.argtypes = [ctypes.c_void_p]
+        xlib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        xlib.XLowerWindow(dpy, xid_of(window))
+        xlib.XFlush(dpy)
+        xlib.XCloseDisplay(dpy)
+    except Exception:
+        pass
+
+
+def make_desktop_window(window):
+    try:
+        xid = xid_of(window)
+        d = display.Display()
+        target = d.create_resource_object("window", xid)
+        win_type = d.intern_atom("_NET_WM_WINDOW_TYPE")
+        desktop = d.intern_atom("_NET_WM_WINDOW_TYPE_DESKTOP")
+        target.change_property(win_type, Xatom.ATOM, 32, [desktop])
+        state = d.intern_atom("_NET_WM_STATE")
+        below = d.intern_atom("_NET_WM_STATE_BELOW")
+        skip_task = d.intern_atom("_NET_WM_STATE_SKIP_TASKBAR")
+        skip_pager = d.intern_atom("_NET_WM_STATE_SKIP_PAGER")
+        target.change_property(state, Xatom.ATOM, 32, [below, skip_task, skip_pager])
+        target.change_attributes(override_redirect=True)
+        d.sync()
+        lower_window(window)
+    except Exception:
+        pass
+
+
+def main():
+    window = Gtk.Window(title="System widget")
+    window.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+    window.set_focus_on_map(False)
+    window.set_decorated(False)
+    window.set_app_paintable(True)
+    window.set_default_size(260, 126)
+    window.set_keep_below(True)
+    window.set_skip_taskbar_hint(True)
+    window.set_skip_pager_hint(True)
+    window.set_accept_focus(False)
+    window.connect("realize", lambda _w: set_override_redirect(window))
+    window.stick()
+    screen = Gdk.Screen.get_default()
+    visual = screen.get_rgba_visual()
+    if visual:
+        window.set_visual(visual)
+
+    area = Gtk.DrawingArea()
+    area.connect("draw", draw)
+    window.add(area)
+    window.move(screen.get_width() - 272, 42)
+    window.show_all()
+    GLib.idle_add(make_desktop_window, window)
+
+    def tick():
+        area.queue_draw()
+        return True
+
+    GLib.timeout_add(1500, tick)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

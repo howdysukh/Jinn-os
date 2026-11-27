@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Desktop boot splash: glyphs fly in from the edges and form the Linux penguin.
+
+Runs synchronously from ~/.xinitrc before i3 starts, so it is the first thing
+you see on a fresh X session.  It can also be replayed with $mod+Shift+b.
+"""
+import configparser
+import math
+import random
+import sys
+import time
+from pathlib import Path
+
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, Gdk, GLib
+    import cairo
+except Exception:
+    # Never block the real session just because the splash cannot start.
+    sys.exit(0)
+
+HOME = Path.home()
+ASCII_FILE = HOME / "ascii.txt"
+THEMES = HOME / ".local" / "share" / "desktop-themes"
+
+FLY_END = 2.65
+HOLD_END = 3.55
+TOTAL = 4.25
+FRAME_MS = 30
+
+
+def theme_colors():
+    name = (THEMES / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(THEMES / "themes" / name / "polybar.ini")
+    c = cp["colors"]
+    return {k: c[k] for k in ("bg", "fg", "dim", "accent", "accent2", "surface")}
+
+
+def rgba(hexstr, alpha=1.0):
+    h = hexstr.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    return (r, g, b, alpha)
+
+
+def centered_text(cr, text, y):
+    x = (cr.get_target().get_width() - cr.text_extents(text).width) / 2
+    cr.move_to(x, y)
+    cr.show_text(text)
+
+
+class BootSplash(Gtk.Window):
+    def __init__(self):
+        Gtk.Window.__init__(self, type=Gtk.WindowType.TOPLEVEL)
+        self.colors = theme_colors()
+        self.set_title("desktop-boot")
+        self.set_decorated(False)
+        self.set_app_paintable(True)
+        visual = Gdk.Screen.get_default().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+
+        self.area = Gtk.DrawingArea()
+        self.add(self.area)
+        self.area.connect("draw", self.draw)
+        self.connect("destroy", lambda *_: Gtk.main_quit())
+        self.connect("key-press-event", lambda *_: Gtk.main_quit())
+        self.connect("button-press-event", lambda *_: Gtk.main_quit())
+        self.show_all()
+
+        display = Gdk.Display.get_default()
+        monitor = display.get_monitor(0) if display else None
+        geometry = monitor.get_geometry() if monitor else None
+        if geometry:
+            self.sw, self.sh = geometry.width, geometry.height
+        else:
+            screen = Gdk.Screen.get_default()
+            self.sw, self.sh = screen.get_width(), screen.get_height()
+        # Set an explicit size too: before i3 starts there is no window manager
+        # to honour EWMH fullscreen requests.
+        self.set_default_size(self.sw, self.sh)
+        self.resize(self.sw, self.sh)
+        self.move(0, 0)
+        self.fullscreen()
+        self.prepare()
+        self.start = time.monotonic()
+        GLib.timeout_add(FRAME_MS, self.tick)
+
+    def prepare(self):
+        lines = [ln.rstrip() for ln in ASCII_FILE.read_text().splitlines() if ln.strip()]
+        self.rows = len(lines)
+        self.cols = max(len(ln) for ln in lines)
+        self.glyphs = [
+            (ch, col, row)
+            for row, ln in enumerate(lines)
+            for col, ch in enumerate(ln)
+            if ch != " "
+        ]
+
+        # A 45-row penguin fits comfortably at 1366x768 with room for a caption.
+        self.cell_h = min(13, max(9, int(self.sh * 0.76 / self.rows)))
+        self.font_size = self.cell_h * 0.90
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
+        cr = cairo.Context(surface)
+        cr.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL
+        )
+        cr.set_font_size(self.font_size)
+        self.cell_w = max(4.0, cr.text_extents("M").width)
+
+        grid_w = self.cols * self.cell_w
+        grid_h = self.rows * self.cell_h
+        self.ox = (self.sw - grid_w) / 2
+        self.oy = (self.sh - grid_h) / 2 - 8
+
+        random.seed(11)
+        self.particles = []
+        for ch, col, row in self.glyphs:
+            fx = self.ox + col * self.cell_w
+            fy = self.oy + row * self.cell_h + self.font_size
+            edge = random.random()
+            if edge < 0.22:
+                sx, sy = random.uniform(-90, self.sw + 90), random.uniform(-70, -20)
+            elif edge < 0.44:
+                sx, sy = random.uniform(-90, self.sw + 90), random.uniform(self.sh + 20, self.sh + 90)
+            elif edge < 0.66:
+                sx, sy = random.uniform(-90, -20), random.uniform(-70, self.sh + 70)
+            elif edge < 0.88:
+                sx, sy = random.uniform(self.sw + 20, self.sw + 90), random.uniform(-70, self.sh + 70)
+            else:
+                sx, sy = random.uniform(0, self.sw), random.uniform(0, self.sh)
+            self.particles.append((
+                ch, sx, sy, fx, fy,
+                random.uniform(0.04, 0.82),      # delay
+                random.uniform(1.05, 1.75),      # duration
+                random.uniform(0, math.tau),     # wobble phase
+            ))
+
+        self.dust = [
+            (
+                random.choice(".:+x"),
+                random.uniform(0, self.sw),
+                random.uniform(0, self.sh),
+                random.uniform(5, 22),
+                random.uniform(0, math.tau),
+            )
+            for _ in range(70)
+        ]
+
+    def tick(self):
+        elapsed = time.monotonic() - self.start
+        self.elapsed = elapsed
+        self.area.queue_draw()
+        if elapsed >= TOTAL:
+            Gtk.main_quit()
+            return False
+        return True
+
+    def draw(self, _widget, cr):
+        c = self.colors
+        t = getattr(self, "elapsed", 0.0)
+        fade_in = min(1.0, t / 0.28)
+        fade_out = 1.0 if t < HOLD_END else max(0.0, 1.0 - (t - HOLD_END) / (TOTAL - HOLD_END))
+        fade = fade_in * fade_out
+
+        w, h = self.sw, self.sh
+        cr.set_source_rgba(*rgba(c["bg"], 1.0))
+        cr.paint()
+
+        glow = cairo.RadialGradient(w / 2, h / 2, 20, w / 2, h / 2, max(w, h) * 0.58)
+        glow.add_color_stop_rgba(0, *rgba(c["accent"], 0.10 * fade))
+        glow.add_color_stop_rgba(0.6, *rgba(c["accent2"], 0.035 * fade))
+        glow.add_color_stop_rgba(1, *rgba(c["bg"], 0.0))
+        cr.set_source(glow)
+        cr.paint()
+
+        # Faint scanlines give the splash a hardware-terminal feel.
+        cr.set_source_rgba(*rgba(c["fg"], 0.012 * fade))
+        for y in range(0, h, 6):
+            cr.rectangle(0, y, w, 1)
+        cr.fill()
+
+        cr.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL
+        )
+        cr.set_font_size(self.font_size)
+
+        # Drifting symbol dust: the screen looks alive before the logo lands.
+        for ch, dx, dy, speed, phase in self.dust:
+            x = (dx + t * speed) % w
+            y = (dy + t * speed * 0.35 + math.sin(t + phase) * 9) % h
+            cr.set_source_rgba(*rgba(c["dim"], 0.09 * fade))
+            cr.move_to(x, y)
+            cr.show_text(ch)
+
+        formed = 0.0
+        for ch, sx, sy, fx, fy, delay, duration, phase in self.particles:
+            p = min(1.0, max(0.0, (t - delay) / duration))
+            # easeOutBack: fly past the target a touch, then settle.
+            inv = p - 1.0
+            eased = 1.0 + 2.2 * inv ** 3 + 1.2 * inv ** 2
+            wobble = (1.0 - p) * 13.0
+            x = sx + (fx - sx) * eased + math.sin(p * math.pi * 3 + phase) * wobble
+            y = sy + (fy - sy) * eased + math.cos(p * math.pi * 2 + phase) * wobble * 0.6
+            alpha = min(1.0, p * 4.0) * fade
+            if ch in "xX":
+                color, strength = c["accent"], 0.97
+            elif ch in ":_":
+                color, strength = c["dim"], 0.78
+            else:
+                color, strength = c["surface"], 0.62
+            cr.set_source_rgba(*rgba(color, alpha * strength))
+            cr.move_to(x, y)
+            cr.show_text(ch)
+            if ch in "xX" and p > 0.86:
+                cr.set_font_size(self.font_size * 1.55)
+                cr.set_source_rgba(*rgba(c["accent"], 0.055 * alpha))
+                cr.move_to(x - self.cell_w * 0.27, y + self.cell_h * 0.12)
+                cr.show_text(ch)
+                cr.set_font_size(self.font_size)
+            formed += p
+        formed /= max(1, len(self.particles))
+
+        if t > 2.35:
+            a = min(1.0, (t - 2.35) / 0.55) * fade
+            base_y = self.oy + self.rows * self.cell_h + 30
+            cr.set_font_size(13)
+            cr.set_source_rgba(*rgba(c["accent"], 0.92 * a))
+            centered_text(cr, "Desktop  //  LINUX", base_y)
+            cr.set_font_size(9.5)
+            cr.set_source_rgba(*rgba(c["dim"], 0.78 * a))
+            centered_text(cr, "boot sequence complete", base_y + 18)
+
+            bar_w, bar_h = 220, 2
+            bx, by = (w - bar_w) / 2, base_y + 29
+            cr.set_source_rgba(*rgba(c["dim"], 0.28 * a))
+            cr.rectangle(bx, by, bar_w, bar_h)
+            cr.fill()
+            cr.set_source_rgba(*rgba(c["accent"], 0.85 * a))
+            cr.rectangle(bx, by, bar_w * min(1.0, formed * 1.05), bar_h)
+            cr.fill()
+
+
+def main():
+    BootSplash()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

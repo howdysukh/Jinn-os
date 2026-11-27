@@ -1,0 +1,9 @@
+name: alternatives
+title: Alternatives
+description: Alternative sessions, offered only in Advanced Options.
+packages:
+  - name: niri
+    description: niri Wayland scrollable-tiling session (Debian 13 has no packaged build; install from upstream if wanted)
+    advanced_only: true
+    allowed_missing: true
+    default: false

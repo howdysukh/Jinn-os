@@ -1,0 +1,34 @@
+name: optional
+title: Optional extras
+description: Useful tools that are not part of the default desktop.
+packages:
+  - name: htop
+    description: Interactive process viewer
+    default: false
+  - name: tree
+    description: Directory tree viewer
+    default: false
+  - name: vim
+    description: Terminal text editor
+    default: false
+  - name: curl
+    description: HTTP command-line tool
+    default: false
+  - name: wget
+    description: Network downloader
+    default: false
+  - name: zip
+    description: ZIP archive utility
+    default: false
+  - name: unzip
+    description: ZIP extraction utility
+    default: false
+  - name: xfce4-terminal
+    description: Alternative terminal emulator
+    default: false
+  - name: lm-sensors
+    description: Hardware temperature sensors
+    default: false
+  - name: powertop
+    description: Power usage diagnostic tool
+    default: false

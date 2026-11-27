@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Central theme manager for the Desktop desktop.
+# Usage: desktop-theme {startup|apply NAME|menu|list|current}
+set -u
+export PATH="$HOME/.local/bin:$PATH"
+
+ROOT="$HOME/.local/share/desktop-themes"
+CURRENT="$ROOT/current"
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+themes() {
+    for d in "$ROOT"/themes/*; do
+        [ -d "$d" ] && basename "$d"
+    done
+}
+
+ensure_links() {
+    local t="$1" d="$ROOT/themes/$t"
+    ln -sfn "$d/kitty.conf"  "$HOME/.config/kitty/theme.conf"
+    ln -sfn "$d/rofi.rasi"   "$HOME/.config/rofi/theme.rasi"
+    ln -sfn "$d/polybar.ini" "$HOME/.config/polybar/theme.ini"
+    ln -sfn "$d/dunstrc"     "$HOME/.config/dunst/dunstrc"
+    ln -sfn "$d/gtk.css"     "$HOME/.config/gtk-3.0/gtk.css"
+    render_i3 "$t"
+    python3 "$ROOT/generate-ui.py" "$t" >/dev/null 2>&1 || true
+}
+
+render_i3() {
+    local t="$1" palette="$ROOT/themes/$1/i3.conf"
+    # shellcheck disable=SC1090
+    . "$palette"
+    sed -e "s|__BG__|$BG|g" \
+        -e "s|__SURFACE__|$SURFACE|g" \
+        -e "s|__FG__|$FG|g" \
+        -e "s|__DIM__|$DIM|g" \
+        -e "s|__ACCENT2__|$ACCENT2|g" \
+        -e "s|__ACCENT__|$ACCENT|g" \
+        -e "s|__URGENT__|$URGENT|g" \
+        "$HOME/.config/i3/config.tmpl" > "$HOME/.config/i3/config"
+}
+
+current_theme() {
+    cat "$CURRENT" 2>/dev/null || echo "minimal-dark"
+}
+
+do_startup() {
+    local t
+    t=$(current_theme)
+    [ -d "$ROOT/themes/$t" ] || t="minimal-dark"
+    ensure_links "$t"
+    echo "$t" > "$CURRENT"
+    desktop-wifi-icons >/dev/null 2>&1 || true
+    desktop-fastfetch-config >/dev/null 2>&1 || true
+    feh --bg-fill "$ROOT/themes/$t/wallpaper.png" >/dev/null 2>&1 || true
+}
+
+do_apply() {
+    local t="${1:-}"
+    if [ -z "$t" ] || [ ! -d "$ROOT/themes/$t" ]; then
+        echo "Unknown theme: $t" >&2
+        return 1
+    fi
+    ensure_links "$t"
+    echo "$t" > "$CURRENT"
+    desktop-wifi-icons >/dev/null 2>&1 || true
+    desktop-fastfetch-config >/dev/null 2>&1 || true
+    feh --bg-fill "$ROOT/themes/$t/wallpaper.png" >/dev/null 2>&1 || true
+
+    # Reload components that can hot-reload.
+    i3-msg reload >/dev/null 2>&1 || true
+    polybar-msg cmd restart >/dev/null 2>&1 || true
+    # Kitty creates one socket per OS window; reload every live instance.
+    for sock in "$RUNTIME"/desktop-kitty.sock-* "$RUNTIME"/desktop-kitty.sock; do
+        [ -S "$sock" ] || continue
+        kitty @ --use-password never --to "unix:$sock" load-config >/dev/null 2>&1 || true
+    done
+
+    # Dunst has no clean reload signal in this version: restart it.
+    pkill -x dunst >/dev/null 2>&1 || true
+    setsid dunst >/dev/null 2>&1 < /dev/null &
+
+    # Shell extras read the palette at startup, so restart them on theme change.
+    if [ -f "$HOME/.config/systemd/user/shell-ui.service" ]; then
+        shellui restart >/dev/null 2>&1 || true
+    else
+        pkill -f '[d]esktop-shell-ui' >/dev/null 2>&1 || true
+        setsid desktop-shell-ui >/dev/null 2>&1 < /dev/null &
+    fi
+
+    # Picom reads its config at startup; restart it on theme change.
+    pkill -x picom >/dev/null 2>&1 || true
+    setsid picom --config "$HOME/.config/picom/picom.conf" -b >/dev/null 2>&1 < /dev/null &
+
+    sleep 0.6
+    notify-send -a "Desktop Theme" "Theme switched" "$t" >/dev/null 2>&1 || true
+}
+
+do_menu() {
+    local t
+    t=$(themes | rofi -dmenu -p "Theme" -theme "$HOME/.config/rofi/config.rasi") || return 0
+    [ -n "$t" ] && do_apply "$t"
+}
+
+case "${1:-startup}" in
+    startup)  do_startup ;;
+    apply)    shift; do_apply "$@" ;;
+    menu)     do_menu ;;
+    list)     themes ;;
+    current)  current_theme ;;
+    *)        echo "Usage: desktop-theme {startup|apply NAME|menu|list|current}" >&2; exit 2 ;;
+esac

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Toggle the resident shell UI's centered themed power menu.
+# Falls back to Rofi only when desktop-shell-ui is not running.
+set -u
+
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+TRIGGER="$RUNTIME/desktop-power-trigger"
+STATE="$RUNTIME/desktop-power-menu.state"
+
+if pgrep -u "$(id -u)" -f '[d]esktop-shell-ui' >/dev/null 2>&1; then
+    if [ -f "$STATE" ]; then
+        printf 'close\n' > "$TRIGGER" 2>/dev/null
+    else
+        printf '%s\n' "$(date +%s%N)" > "$TRIGGER" 2>/dev/null
+    fi
+    exit 0
+fi
+
+choice=$(printf 'Lock\nLogout\nRestart\nPower off\n' \
+    | rofi -dmenu -p 'Power' -theme "$HOME/.config/rofi/config.rasi") || exit 0
+case "$choice" in
+    Lock)      "$HOME/.local/bin/desktop-lock" ;;
+    Logout)    i3-msg exit ;;
+    Restart)   systemctl reboot ;;
+    "Power off") systemctl poweroff ;;
+esac

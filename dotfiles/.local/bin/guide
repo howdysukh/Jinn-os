@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Open the local desktop guide.
+set -u
+DOC=$(mktemp)
+{
+    printf '%s\n' '# QUICK GUIDE'
+    cat "$HOME/Desktop/SHORTCUTS.md" 2>/dev/null || true
+    printf '\n\n'
+    cat "$HOME/README-DESKTOP.md" 2>/dev/null || true
+} > "$DOC"
+zenity --text-info --title="Guide" --width=780 --height=620 --filename="$DOC" 2>/dev/null || true
+rm -f "$DOC"
+exit 0

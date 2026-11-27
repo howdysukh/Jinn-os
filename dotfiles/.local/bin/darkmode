@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Global dark/light mode switch for the desktop.
+set -u
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+STATE_DIR="$HOME/.config/desktop"
+STATE="$STATE_DIR/dark-mode"
+GTK3="$HOME/.config/gtk-3.0/settings.ini"
+GTK4="$HOME/.config/gtk-4.0/settings.ini"
+PREFERENCES="$STATE_DIR/settings.conf"
+
+current_mode() {
+    if [ -f "$STATE" ] && grep -q '^off$' "$STATE"; then
+        printf 'off\n'
+    else
+        printf 'on\n'
+    fi
+}
+
+set_ini() {
+    local file="$1" key="$2" value="$3"
+    mkdir -p "$(dirname "$file")"
+    if [ ! -f "$file" ]; then
+        printf '[Settings]\n' > "$file"
+    fi
+    if grep -Eq "^[[:space:]]*$key[[:space:]]*=" "$file"; then
+        sed -i -E "s|^([[:space:]]*$key[[:space:]]*=[[:space:]]*).*$|\\1$value|" "$file"
+    else
+        if ! grep -q '^\[Settings\]' "$file"; then
+            printf '[Settings]\n' >> "$file"
+        fi
+        printf '%s = %s\n' "$key" "$value" >> "$file"
+    fi
+}
+
+set_preference() {
+    local value="$1"
+    mkdir -p "$STATE_DIR"
+    if grep -Eq '^[[:space:]]*dark_mode[[:space:]]*=' "$PREFERENCES" 2>/dev/null; then
+        sed -i -E "s|^([[:space:]]*dark_mode[[:space:]]*=[[:space:]]*).*$|\\1$value|" "$PREFERENCES"
+    else
+        printf 'dark_mode = %s\n' "$value" >> "$PREFERENCES"
+    fi
+}
+
+apply() {
+    local mode="$1" theme prefer flag
+    if [ "$mode" = on ]; then
+        theme='Adwaita-dark'
+        prefer='true'
+        flag='1'
+    else
+        theme='Adwaita'
+        prefer='false'
+        flag='0'
+    fi
+
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$mode" > "$STATE"
+
+    set_ini "$GTK3" 'gtk-theme-name' "$theme"
+    set_ini "$GTK3" 'gtk-application-prefer-dark-theme' "$prefer"
+    set_ini "$GTK4" 'gtk-theme-name' "$theme"
+    set_ini "$GTK4" 'gtk-application-prefer-dark-theme' "$prefer"
+
+    if command -v xfconf-query >/dev/null 2>&1; then
+        xfconf-query -c xsettings -p /Net/ThemeName -s "$theme" >/dev/null 2>&1 || true
+    fi
+    if command -v gsettings >/dev/null 2>&1; then
+        if [ "$mode" = on ]; then
+            gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+        else
+            gsettings set org.gnome.desktop.interface color-scheme 'default' >/dev/null 2>&1 || true
+        fi
+    fi
+    set_preference "$flag"
+    printf '%s\n' "$mode"
+}
+
+case "${1:-status}" in
+    on)     apply on ;;
+    off)    apply off ;;
+    toggle)
+        if [ "$(current_mode)" = on ]; then apply off; else apply on; fi
+        ;;
+    status) current_mode ;;
+    *)
+        printf 'Usage: darkmode {on|off|toggle|status}\n' >&2
+        exit 2
+        ;;
+esac

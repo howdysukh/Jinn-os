@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Themed clipboard button for Polybar (Font Awesome clipboard glyph).
+set -u
+ROOT="$HOME/.local/share/desktop-themes"
+THEME="$(cat "$ROOT/current" 2>/dev/null || echo minimal-dark)"
+PALETTE="$ROOT/themes/$THEME/polybar.ini"
+accent="$(sed -n 's/^accent *= *//p' "$PALETTE" | head -1)"
+printf '%%{F%s}%%{F-}\n' "$accent"

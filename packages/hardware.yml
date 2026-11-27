@@ -1,0 +1,29 @@
+name: hardware
+title: Hardware support
+description: Packages selected from automatic hardware detection.
+packages:
+  - name: firmware-linux-free
+    description: Free firmware for common devices
+    when: [always]
+    required: true
+  - name: mesa-utils
+    description: OpenGL diagnostics for detected graphics hardware
+    when: [gpu]
+  - name: xinput
+    description: Input device testing for touchscreens
+    when: [touchscreen]
+  - name: bluez
+    description: Bluetooth protocol stack
+    when: [bluetooth]
+  - name: bluez-tools
+    description: Bluetooth command-line tools
+    when: [bluetooth]
+  - name: firmware-linux-nonfree
+    description: Non-free firmware bundle (opt-in during installation)
+    when: [firmware_nonfree]
+  - name: firmware-iwlwifi
+    description: Intel Wi-Fi firmware (opt-in with non-free firmware)
+    when: [wifi, firmware_nonfree]
+  - name: firmware-realtek
+    description: Realtek Wi-Fi firmware (opt-in with non-free firmware)
+    when: [wifi, firmware_nonfree]

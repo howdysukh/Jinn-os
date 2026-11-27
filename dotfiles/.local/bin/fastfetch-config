@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Generate a clean, theme-coloured fastfetch config for the active Desktop theme."""
+import configparser
+import json
+from pathlib import Path
+
+ROOT = Path.home() / ".local/share/desktop-themes"
+OUT = Path.home() / ".config/fastfetch/config.jsonc"
+
+
+def accent():
+    name = (ROOT / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(ROOT / "themes" / name / "polybar.ini")
+    return cp["colors"]["accent"].strip()
+
+
+def main():
+    color = accent().lstrip("#")
+    r, g, b = (int(color[i:i + 2], 16) for i in (0, 2, 4))
+    config = {
+        "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+        "logo": {"source": "Linux_small"},
+        "display": {
+            "separator": "  ",
+            "color": f"38;2;{r};{g};{b}",
+            "key": {"width": 10},
+        },
+        "modules": [
+            "separator",
+            "os",
+            "shell",
+            "terminal",
+            "uptime",
+            "cpu",
+            "memory",
+            "battery",
+            "localip",
+            "colors",
+        ],
+    }
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(config, indent=2) + "\n")
+    print(f"fastfetch themed with #{color}")
+
+
+if __name__ == "__main__":
+    main()

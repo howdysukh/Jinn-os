@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Instant client for the resident desktop-controls GTK daemon.
+# All GTK work happens once in desktop-controls-daemon; this only sends one line.
+set -u
+
+export PATH="$HOME/.local/bin:$PATH"
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+SOCK="$RUNTIME/desktop-controls.sock"
+LOCK="$RUNTIME/desktop-controls.spawn.lock"
+DAEMON="$HOME/.local/bin/desktop-controls-daemon"
+
+kind="${1:-volume}"
+mode="show"
+for arg in "$@"; do
+    [ "$arg" = "--osd" ] && mode="osd"
+done
+
+case "$kind" in
+    volume|brightness|calendar|clipboard) ;;
+    *) echo "Usage: desktop-controls {volume|brightness|calendar|clipboard} [--osd]" >&2; exit 2 ;;
+esac
+
+# Keep the existing clipboard fast path: desktop-shell-ui already owns that card.
+if [ "$kind" = "clipboard" ] && pgrep -u "$(id -u)" -f '[d]esktop-shell-ui' >/dev/null 2>&1; then
+    printf '%s\n' "$(date +%s%N)" > "$RUNTIME/desktop-clipboard-trigger" 2>/dev/null && exit 0
+fi
+
+send_request() {
+    [ -S "$SOCK" ] || return 1
+    printf '%s %s\n' "$kind" "$mode" | timeout 0.3 socat - UNIX-CONNECT:"$SOCK" >/dev/null 2>&1
+}
+
+if send_request; then
+    exit 0
+fi
+
+# First call only: start one resident daemon, serialised with flock.
+exec 9>"$LOCK"
+flock -x 9
+if [ ! -S "$SOCK" ]; then
+    setsid "$DAEMON" --daemon 9>&- >/dev/null 2>&1 < /dev/null &
+    for _ in $(seq 1 40); do
+        [ -S "$SOCK" ] && break
+        sleep 0.05
+    done
+fi
+flock -u 9
+exec 9>&-
+
+if send_request; then
+    exit 0
+fi
+
+# Last-resort fallback: run the original in-process popup.
+exec "$DAEMON" "$@"

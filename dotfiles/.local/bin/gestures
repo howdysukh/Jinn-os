@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Configurable libinput touchpad gestures for the X11 desktop.
+
+Listens to `libinput debug-events` on the touchpad and maps swipe, pinch and
+hold gestures to actions from ~/.config/desktop/gestures.conf.
+"""
+import fcntl
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+HOME = Path.home()
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", HOME / ".local/state"))
+LOCK = RUNTIME / "desktop-gestures.lock"
+CONFIG = HOME / ".config/desktop/gestures.conf"
+ACTION_FILE = HOME / ".local/share/desktop-gestures/actions.conf"
+
+GESTURE_KEYS = (
+    "swipe3_left", "swipe3_right", "swipe3_up", "swipe3_down",
+    "swipe4_left", "swipe4_right", "swipe4_up", "swipe4_down",
+    "pinch_in", "pinch_out", "hold3", "hold4",
+)
+
+DEFAULT_CONFIG = {
+    "swipe3_left": "Workspace prev",
+    "swipe3_right": "Workspace next",
+    "swipe3_up": "Fullscreen",
+    "swipe3_down": "Start menu",
+    "swipe4_left": "Workspace prev",
+    "swipe4_right": "Workspace next",
+    "swipe4_up": "Power menu",
+    "swipe4_down": "Lock screen",
+    "pinch_in": "Volume down",
+    "pinch_out": "Volume up",
+    "hold3": "Mute toggle",
+    "hold4": "None",
+    "threshold": "15",
+}
+
+EVENT_RE = {
+    "swipe": re.compile(r"GESTURE_SWIPE_(BEGIN|UPDATE|END)\s+\S+\s+(\d+)"),
+    "pinch": re.compile(r"GESTURE_PINCH_(BEGIN|UPDATE|END)\s+\S+\s+(\d+)"),
+    "hold": re.compile(r"GESTURE_HOLD_(BEGIN|END)\s+\S+\s+(\d+)"),
+}
+NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+
+
+def touchpad_device():
+    try:
+        text = Path("/proc/bus/input/devices").read_text()
+        for block in text.split("\n\n"):
+            lowered = block.lower()
+            if "touchpad" in lowered or "trackpad" in lowered:
+                match = re.search(r"event(\d+)", block)
+                if match:
+                    return f"/dev/input/event{match.group(1)}"
+    except OSError:
+        pass
+    return "/dev/input/event3"
+
+
+def load_config():
+    values = dict(DEFAULT_CONFIG)
+    if CONFIG.exists():
+        for line in CONFIG.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip()
+    return values
+
+
+def load_actions():
+    actions = {}
+    if ACTION_FILE.exists():
+        for line in ACTION_FILE.read_text().splitlines():
+            if "|" in line and not line.strip().startswith("#"):
+                label, command = line.split("|", 1)
+                actions[label.strip()] = command.strip()
+    return actions
+
+
+def numbers_after(match, line):
+    return [float(value) for value in NUMBER_RE.findall(line[match.end():])]
+
+
+def gesture_key(kind, fingers, values, end_line=""):
+    if kind == "swipe" and len(values) >= 2:
+        dx, dy = values[0], values[1]
+        if "cancelled" in end_line.lower():
+            return ""
+        threshold = float(CONFIG_VALUES.get("threshold", 15))
+        if abs(dx) < threshold and abs(dy) < threshold:
+            return ""
+        if abs(dx) > abs(dy) * 1.15:
+            return f"swipe{fingers}_{'right' if dx > 0 else 'left'}"
+        return f"swipe{fingers}_{'down' if dy > 0 else 'up'}"
+    if kind == "pinch" and values:
+        scale = values[0]
+        if scale >= 1.12:
+            return "pinch_out"
+        if scale <= 0.88:
+            return "pinch_in"
+    if kind == "hold" and fingers in (3, 4) and "cancelled" not in end_line.lower():
+        return f"hold{fingers}"
+    return ""
+
+
+def run_action(key):
+    label = CONFIG_VALUES.get(key, "")
+    if not label or label.lower() == "none":
+        return
+    command = ACTIONS.get(label, label)
+    if not command:
+        return
+    try:
+        subprocess.Popen(
+            command,
+            shell=True,
+            start_new_session=True,
+            env=os.environ.copy(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+
+
+def main():
+    global CONFIG_VALUES, ACTIONS
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    ACTION_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+
+    lock_file = LOCK.open("w")
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+
+    if not CONFIG.exists():
+        lines = [f"{key} = {value}" for key, value in DEFAULT_CONFIG.items()]
+        CONFIG.write_text("# Touchpad gestures - edit from Settings > Touchpad Gestures\n" + "\n".join(lines) + "\n")
+    if not ACTION_FILE.exists():
+        actions = [
+            ("Workspace next", "i3-msg workspace next"),
+            ("Workspace prev", "i3-msg workspace prev"),
+            ("Fullscreen", "i3-msg fullscreen toggle"),
+            ("Start menu", "start-menu"),
+            ("Power menu", "power-menu"),
+            ("Lock screen", "lock-screen"),
+            ("Volume up", "volume up"),
+            ("Volume down", "volume down"),
+            ("Mute toggle", "volume mute"),
+            ("Brightness up", "brightness up"),
+            ("Brightness down", "brightness down"),
+        ]
+        ACTION_FILE.write_text("\n".join(f"{label}|{cmd}" for label, cmd in actions) + "\n")
+
+    CONFIG_VALUES = load_config()
+    ACTIONS = load_actions()
+    config_mtime = CONFIG.stat().st_mtime
+    last_action = {}
+    kind = fingers = None
+    values = []
+
+    while True:
+        try:
+            now = time.monotonic()
+            if CONFIG.stat().st_mtime != config_mtime:
+                CONFIG_VALUES = load_config()
+                config_mtime = CONFIG.stat().st_mtime
+            if now - last_action.get("_check", 0) > 1:
+                ACTIONS = load_actions()
+                last_action["_check"] = now
+        except OSError:
+            pass
+
+        try:
+            proc = subprocess.Popen(
+                ["libinput", "debug-events", "--device", touchpad_device()],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError:
+            time.sleep(3)
+            continue
+
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            matched = None
+            event_kind = None
+            for name, pattern in EVENT_RE.items():
+                match = pattern.search(line)
+                if match:
+                    matched = match
+                    event_kind = name
+                    break
+            if not matched:
+                continue
+
+            phase, count = matched.group(1), int(matched.group(2))
+            numbers = numbers_after(matched, line)
+            if phase == "BEGIN":
+                kind, fingers, values = event_kind, count, numbers
+                continue
+            if event_kind == "swipe" and phase == "UPDATE":
+                values = numbers[:2] if numbers else values
+                continue
+            if event_kind == "pinch" and phase == "UPDATE":
+                values = numbers[:1] if numbers else values
+                continue
+            if phase != "END":
+                continue
+
+            key = gesture_key(kind or event_kind, fingers, values, line)
+            if key and key in GESTURE_KEYS and time.monotonic() - last_action.get(key, 0) > 0.5:
+                run_action(key)
+                last_action[key] = time.monotonic()
+            kind, fingers, values = None, None, []
+
+        proc.wait()
+        time.sleep(2)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

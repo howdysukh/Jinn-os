@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Lightweight Rofi editor for touchpad gestures.
+set -u
+export PATH="$HOME/.local/bin:$PATH"
+
+CONFIG="$HOME/.config/desktop/gestures.conf"
+ACTIONS="$HOME/.local/share/desktop-gestures/actions.conf"
+THEME="$HOME/.config/rofi/config.rasi"
+
+NAMES=(
+    'Three-finger swipe left'
+    'Three-finger swipe right'
+    'Three-finger swipe up'
+    'Three-finger swipe down'
+    'Four-finger swipe left'
+    'Four-finger swipe right'
+    'Four-finger swipe up'
+    'Four-finger swipe down'
+    'Pinch in'
+    'Pinch out'
+    'Three-finger hold'
+    'Four-finger hold'
+)
+KEYS=(
+    swipe3_left swipe3_right swipe3_up swipe3_down
+    swipe4_left swipe4_right swipe4_up swipe4_down
+    pinch_in pinch_out hold3 hold4
+)
+
+get_setting() {
+    sed -n -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*(.*)$/\1/p" "$CONFIG" | tail -1
+}
+
+set_setting() {
+    if grep -Eq "^[[:space:]]*$1[[:space:]]*=" "$CONFIG"; then
+        sed -i -E "s|^([[:space:]]*$1[[:space:]]*=[[:space:]]*).*$|\\1$2|" "$CONFIG"
+    else
+        printf '%s = %s\n' "$1" "$2" >> "$CONFIG"
+    fi
+}
+
+restart_daemon() {
+    pkill -u "$(id -u)" -f '[d]esktop-gestures' >/dev/null 2>&1 || true
+    setsid desktop-gestures >/dev/null 2>&1 </dev/null &
+}
+
+reset_defaults() {
+    cat > "$CONFIG" <<'EOF'
+# Touchpad gestures - edit from Settings > Touchpad Gestures
+swipe3_left = Workspace prev
+swipe3_right = Workspace next
+swipe3_up = Fullscreen
+swipe3_down = Start menu
+swipe4_left = Workspace prev
+swipe4_right = Workspace next
+swipe4_up = Power menu
+swipe4_down = Lock screen
+pinch_in = Volume down
+pinch_out = Volume up
+hold3 = Mute toggle
+hold4 = None
+threshold = 15
+EOF
+    restart_daemon
+}
+
+while true; do
+    menu=$(mktemp)
+    for i in "${!NAMES[@]}"; do
+        action=$(get_setting "${KEYS[$i]}")
+        printf '%s -> %s\n' "${NAMES[$i]}" "${action:-None}" >> "$menu"
+    done
+    printf '%s\n' 'Reset defaults' 'Exit' >> "$menu"
+
+    choice=$(rofi -dmenu -p 'Gestures' -theme "$THEME" < "$menu") || {
+        rm -f "$menu"
+        exit 0
+    }
+    rm -f "$menu"
+
+    case "$choice" in
+        'Reset defaults') reset_defaults; continue ;;
+        Exit) exit 0 ;;
+    esac
+
+    index=-1
+    for i in "${!NAMES[@]}"; do
+        if [[ "$choice" == "${NAMES[$i]} -> "* ]]; then
+            index=$i
+            break
+        fi
+    done
+    [ "$index" -ge 0 ] || continue
+
+    action_menu=$(mktemp)
+    printf '%s\n' None >> "$action_menu"
+    cut -d'|' -f1 "$ACTIONS" >> "$action_menu"
+    action=$(rofi -dmenu -p "${NAMES[$index]}" -theme "$THEME" < "$action_menu") || {
+        rm -f "$action_menu"
+        continue
+    }
+    rm -f "$action_menu"
+
+    set_setting "${KEYS[$index]}" "$action"
+    restart_daemon
+done

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Pick the first non-HDMI ALSA/PipeWire sink and source as defaults.
+set -u
+command -v pactl >/dev/null 2>&1 || exit 0
+
+sink=$(pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -vi hdmi | head -n1 || true)
+[ -n "${sink:-}" ] && pactl set-default-sink "$sink" >/dev/null 2>&1 || true
+
+source=$(pactl list short sources 2>/dev/null | awk '{print $2}' | grep -vi hdmi | grep -v monitor | head -n1 || true)
+[ -n "${source:-}" ] && pactl set-default-source "$source" >/dev/null 2>&1 || true

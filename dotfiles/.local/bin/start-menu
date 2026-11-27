@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Lightweight Rofi start menu, styled like the theme picker.
+set -u
+THEME="$HOME/.config/rofi/config.rasi"
+
+if [ "$(darkmode status 2>/dev/null || printf 'on\n')" = on ]; then
+    DARK_ITEM='Dark mode: on'
+else
+    DARK_ITEM='Dark mode: off'
+fi
+
+choice=$(printf '%s\n' \
+    'Apps' \
+    'Settings' \
+    'Themes' \
+    "$DARK_ITEM" \
+    'Power' \
+    | rofi -dmenu -p 'Start' -theme "$THEME") || exit 0
+
+case "$choice" in
+    Apps)             rofi -show drun -theme "$THEME" ;;
+    Settings)         settings ;;
+    Themes)           theme-menu ;;
+    Dark\ mode:*)     darkmode toggle ;;
+    Power)            power-menu ;;
+esac
+exit 0

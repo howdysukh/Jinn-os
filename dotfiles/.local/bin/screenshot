@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -u
+DIR="$HOME/Pictures/screenshots"
+mkdir -p "$DIR"
+FILE="$DIR/$(date '+%Y-%m-%d-%H%M%S').png"
+if [ "${1:-}" = "select" ]; then
+    scrot -s "$FILE" || exit 1
+else
+    scrot "$FILE" || exit 1
+fi
+xclip -selection clipboard -t image/png -i "$FILE" >/dev/null 2>&1 || true
+notify-send -a "Screenshot" "Saved" "$FILE" >/dev/null 2>&1 || true

@@ -1,0 +1,1624 @@
+#!/usr/bin/env python3
+"""Desktop shell extras: hover window controls, dock, tooltips and clipboard history.
+
+One lightweight GTK process owns eight override-redirect popup windows:
+  * a macOS-style dot control that expands over the active window
+  * a slide-up dock for windows sent to the i3 scratchpad
+  * a hover tooltip for the clock in the top bar
+  * hover cards for battery, Wi-Fi, volume, brightness and power
+  * a centered themed power menu
+It also collects clipboard text for the instant themed clipboard popup.
+"""
+import configparser
+import datetime
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_foreign("cairo")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
+
+ROOT = Path.home() / ".local" / "share" / "desktop-themes"
+
+
+def cmd(args, timeout=2):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception:
+        return ""
+
+
+def colors():
+    name = (ROOT / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(ROOT / "themes" / name / "polybar.ini")
+    c = cp["colors"]
+    return {k: c[k] for k in ("bg", "fg", "dim", "accent", "accent2", "surface", "urgent")}
+
+
+def rgba(hexstr, alpha=1.0):
+    h = hexstr.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    return (r, g, b, alpha)
+
+
+def css_color(hexstr, alpha=1.0):
+    r, g, b, _ = rgba(hexstr, alpha)
+    return f"rgba({int(r * 255)}, {int(g * 255)}, {int(b * 255)}, {alpha})"
+
+
+def rounded(cr, x, y, w, h, r):
+    r = min(r, w / 2.0, h / 2.0)
+    cr.new_sub_path()
+    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    cr.arc(x + w - r, y + r, r, 1.5 * math.pi, 2 * math.pi)
+    cr.arc(x + w - r, y + h - r, r, 0, 0.5 * math.pi)
+    cr.arc(x + r, y + h - r, r, 0.5 * math.pi, math.pi)
+    cr.close_path()
+
+
+def override_redirect(win):
+    try:
+        from Xlib import display
+        d = display.Display()
+        xw = d.create_resource_object("window", win.get_window().get_xid())
+        xw.change_attributes(override_redirect=True)
+        d.sync()
+    except Exception:
+        pass
+
+
+def popup_window(title, width, height):
+    win = Gtk.Window(type=Gtk.WindowType.POPUP)
+    win.set_title(title)
+    win.set_decorated(False)
+    win.set_app_paintable(True)
+    win.set_resizable(False)
+    visual = Gdk.Screen.get_default().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_keep_above(True)
+    win.set_skip_taskbar_hint(True)
+    win.set_skip_pager_hint(True)
+    win.set_accept_focus(False)
+    win.set_focus_on_map(False)
+    win.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+    win.set_size_request(width, height)
+    win.add_events(
+        Gdk.EventMask.ENTER_NOTIFY_MASK
+        | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        | Gdk.EventMask.BUTTON_PRESS_MASK
+        | Gdk.EventMask.POINTER_MOTION_MASK
+    )
+    return win
+
+
+class ActiveControls(Gtk.Window):
+    """Three dots on the active window; hover expands to − □ ×."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, "desktop-window-controls", 34, 14)
+        self.progress = 0.0
+        self.hover = 0.0
+        self.visible = 0.0
+        self.visible_target = 0.0
+        self.right = 0
+        self.top = 0
+        self.hover_x = -1
+        self.connect("draw", self.on_draw)
+        self.connect("enter-notify-event", self.on_enter)
+        self.connect("leave-notify-event", self.on_leave)
+        self.connect("motion-notify-event", self.on_motion)
+        self.connect("button-press-event", self.on_click)
+        self.show_all()
+        override_redirect(self)
+
+    def set_geometry(self, x, y, w, h):
+        self.right = x + w
+        self.top = y
+
+    def advance(self):
+        step = 0.14
+        if self.hover > self.progress:
+            self.progress = min(self.hover, self.progress + step)
+        elif self.hover < self.progress:
+            self.progress = max(self.hover, self.progress - step)
+
+        if self.visible_target > self.visible:
+            self.visible = min(self.visible_target, self.visible + 0.2)
+        elif self.visible_target < self.visible:
+            self.visible = max(self.visible_target, self.visible - 0.2)
+
+        width = int(round(34 + 66 * self.progress))
+        height = int(round(14 + 16 * self.progress))
+        x = int(self.right - width - 8)
+        y = int(self.top + 6)
+        alloc = self.get_allocation()
+        if alloc.width != width or alloc.height != height:
+            self.resize(width, height)
+        if self.visible_target == 0 and self.visible <= 0.01:
+            self.hover = 0.0
+            if self.get_visible():
+                self.hide()
+        else:
+            self.move(x, y)
+            try:
+                self.get_window().raise_()
+            except Exception:
+                pass
+            if not self.get_visible():
+                self.show_all()
+            self.queue_draw()
+
+    def on_enter(self, widget, event):
+        self.hover = 1.0
+        return False
+
+    def on_leave(self, widget, event):
+        self.hover = 0.0
+        self.hover_x = -1
+        return False
+
+    def on_motion(self, widget, event):
+        self.hover_x = event.x
+        return False
+
+    def on_click(self, widget, event):
+        if self.progress < 0.55:
+            self.hover = 1.0
+            return True
+        idx = 0 if event.x < 34 else (1 if event.x < 68 else 2)
+        self.ui.window_action(idx)
+        return True
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, h / 2.0)
+        cr.set_source_rgba(*rgba(c["surface"], 0.92 * self.visible))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], (0.35 + 0.5 * self.progress) * self.visible))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        # Collapsed dots.
+        alpha = max(0.0, 1.0 - self.progress * 1.6) * self.visible
+        if alpha > 0.01:
+            cr.set_source_rgba(*rgba(c["fg"], alpha))
+            for cx in (w / 2.0 - 7, w / 2.0, w / 2.0 + 7):
+                cr.arc(cx, h / 2.0, 1.7, 0, 2 * math.pi)
+                cr.fill()
+
+        # Expanded controls. Draw them as paths so no glyph/font fallback is
+        # required (the previous Unicode glyphs rendered blank in Cairo).
+        alpha = min(1.0, self.progress * 1.7 - 0.15) * self.visible
+        if alpha > 0.01:
+            cy = h / 2.0
+            for i in range(3):
+                cx = 17 + i * 33
+                color = c["urgent"] if i == 2 else c["fg"]
+                if abs(self.hover_x - cx) < 16:
+                    color = c["accent"]
+                cr.set_source_rgba(*rgba(color, alpha))
+                cr.set_line_width(1.8)
+                if i == 0:  # minimise
+                    cr.move_to(cx - 5.5, cy)
+                    cr.line_to(cx + 5.5, cy)
+                    cr.stroke()
+                elif i == 1:  # maximise/restore
+                    cr.rectangle(cx - 5.0, cy - 5.0, 10.0, 10.0)
+                    cr.stroke()
+                else:  # close
+                    cr.move_to(cx - 5.0, cy - 5.0)
+                    cr.line_to(cx + 5.0, cy + 5.0)
+                    cr.move_to(cx + 5.0, cy - 5.0)
+                    cr.line_to(cx - 5.0, cy + 5.0)
+                    cr.stroke()
+        return False
+
+
+class Dock(Gtk.Window):
+    """Slide-up dock for windows currently in the i3 scratchpad."""
+
+    ICONS = {
+        "chromium": "chromium",
+        "Chromium": "chromium",
+        "kitty": "utilities-terminal",
+        "thunar": "system-file-manager",
+        "Thunar": "system-file-manager",
+        "gedit": "accessories-text-editor",
+    }
+
+    def __init__(self, ui):
+        self.ui = ui
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, "desktop-dock", 200, 58)
+        self.items = []
+        self.icon_cache = {}
+        self.connect("draw", self.on_draw)
+        self.connect("button-press-event", self.on_click)
+        self.show_all()
+        override_redirect(self)
+
+    def set_items(self, items):
+        self.items = items
+        width = min(460, max(180, 28 + len(items) * 64)) if items else 180
+        self.resize(width, 58)
+        self.queue_draw()
+
+    def icon_for(self, cls, title):
+        key = cls or title or "?"
+        if key in self.icon_cache:
+            return self.icon_cache[key]
+        icon = None
+        name = self.ICONS.get(key) or self.ICONS.get((cls or "").lower())
+        if name:
+            try:
+                icon = Gtk.IconTheme.get_default().load_icon(name, 34, 0)
+            except Exception:
+                icon = None
+        if icon is None:
+            for candidate in ((cls or "").lower().split(",")[0], "applications-accessories"):
+                try:
+                    icon = Gtk.IconTheme.get_default().load_icon(candidate, 34, 0)
+                    break
+                except Exception:
+                    icon = None
+        self.icon_cache[key] = icon
+        return icon
+
+    def on_click(self, widget, event):
+        # The global pointer poll performs the restore; doing it here as well
+        # would toggle `scratchpad show` twice and make the window flash back.
+        self.ui.show_until = time.time() + 3.0
+        return True
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, 16)
+        cr.set_source_rgba(*rgba(c["bg"], 0.86))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], 0.55))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        for i, item in enumerate(self.items):
+            x = 14 + i * 64
+            rounded(cr, x, 7, 44, 40, 10)
+            cr.set_source_rgba(*rgba(c["surface"], 0.95))
+            cr.fill_preserve()
+            cr.set_source_rgba(*rgba(c["accent"], 0.25))
+            cr.stroke()
+
+            pixbuf = self.icon_for(item.get("class", ""), item.get("title", ""))
+            if pixbuf is not None:
+                px = x + (44 - pixbuf.get_width()) / 2.0
+                py = 8 + (38 - pixbuf.get_height()) / 2.0
+                Gdk.cairo_set_source_pixbuf(cr, pixbuf, px, py)
+                cr.paint()
+            else:
+                label = (item.get("title") or "?")[:1].upper()
+                cr.set_source_rgba(*rgba(c["fg"], 1))
+                cr.select_font_face("Noto Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                cr.set_font_size(16)
+                ext = cr.text_extents(label)
+                cr.move_to(x + 22 - ext.width / 2.0, 31 - ext.height / 2.0 - ext.y_bearing / 2.0)
+                cr.show_text(label)
+
+            cr.set_source_rgba(*rgba(c["accent"], 0.9))
+            cr.arc(x + 22, 53, 1.8, 0, 2 * math.pi)
+            cr.fill()
+        return False
+
+
+class Tooltip(Gtk.Window):
+    """Hover tooltip for the clock; shows weekday, full date and time."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, "desktop-clock-tip", 200, 54)
+        self.alpha = 0.0
+        self.connect("draw", self.on_draw)
+        self.show_all()
+        override_redirect(self)
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, 12)
+        cr.set_source_rgba(*rgba(c["bg"], 0.95))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], 0.65))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        now = datetime.datetime.now()
+        cr.set_source_rgba(*rgba(c["fg"], 1))
+        cr.select_font_face("JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10)
+        cr.move_to(14, 20)
+        cr.show_text(now.strftime("%A, %d %B %Y"))
+        cr.set_source_rgba(*rgba(c["accent"], 1))
+        cr.set_font_size(11)
+        cr.move_to(14, 39)
+        cr.show_text(now.strftime("%I:%M %p"))
+        return False
+
+
+class BatteryTip(Gtk.Window):
+    """Hover card for the battery icon: percentage and remaining time."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, "desktop-battery-tip", 230, 58)
+        self.alpha = 0.0
+        self.connect("draw", self.on_draw)
+        self.show_all()
+        override_redirect(self)
+
+    @staticmethod
+    def battery_info():
+        base = Path("/sys/class/power_supply/BAT0")
+
+        def read(name, default=0):
+            try:
+                return int((base / name).read_text().strip())
+            except Exception:
+                return default
+
+        try:
+            status = (base / "status").read_text().strip()
+        except Exception:
+            status = "Unknown"
+        pct = read("capacity", 0)
+        now = read("charge_now")
+        full = read("charge_full")
+        current = read("current_now")
+
+        if status == "Full" or (pct >= 99 and status != "Discharging"):
+            return pct, status, "Fully charged"
+        if not current or not full:
+            return pct, status, "Estimating time remaining…"
+
+        hours = ((full - now) if status == "Charging" else now) / float(current)
+        minutes = int(round(hours * 60))
+        if minutes >= 60:
+            text = f"~{minutes // 60}h {minutes % 60:02d}m " + (
+                "to full" if status == "Charging" else "left"
+            )
+        else:
+            text = f"~{max(1, minutes)}m " + (
+                "to full" if status == "Charging" else "left"
+            )
+        return pct, status, text
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, 12)
+        cr.set_source_rgba(*rgba(c["bg"], 0.95))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], 0.65))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        pct, status, remaining = self.battery_info()
+        cr.set_source_rgba(*rgba(c["fg"], 1))
+        cr.select_font_face("JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10)
+        cr.move_to(14, 21)
+        cr.show_text(f"{pct}%  ·  {status}")
+        cr.set_source_rgba(*rgba(c["accent"], 1))
+        cr.set_font_size(11)
+        cr.move_to(14, 41)
+        cr.show_text(remaining)
+        return False
+
+
+class WiFiTip(Gtk.Window):
+    """Hover card for the Wi-Fi tray icon: SSID, signal strength and IP."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, "desktop-wifi-tip", 260, 88)
+        self.alpha = 0.0
+        self.info = ("Connecting", "…", 0, "")
+        self.last_refresh = 0.0
+        self.refresh_pending = False
+        self.connect("draw", self.on_draw)
+        self.show_all()
+        override_redirect(self)
+
+    @staticmethod
+    def short(text, limit):
+        text = " ".join(str(text).split())
+        return text[:limit] + ("…" if len(text) > limit else "")
+
+    @staticmethod
+    def wifi_info():
+        iface = "wlp2s0"
+        for line in cmd(["ip", "-o", "-4", "route", "show", "default"]).splitlines():
+            parts = line.split()
+            if len(parts) > 4:
+                iface = parts[4]
+                break
+        raw = cmd([
+            "nmcli", "-t", "-f",
+            "GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS",
+            "device", "show", iface,
+        ])
+        state = ssid = ip = ""
+        for line in raw.splitlines():
+            if ":" not in line:
+                continue
+            key, value = line.split(":", 1)
+            if key == "GENERAL.STATE":
+                low = value.lower()
+                if "connected" in low:
+                    state = "Connected"
+                elif "connecting" in low:
+                    state = "Connecting"
+                elif "disconnected" in low:
+                    state = "Disconnected"
+                else:
+                    state = value.split("(")[-1].rstrip(")") or value
+            elif key == "GENERAL.CONNECTION" and value and value != "--":
+                ssid = value
+            elif key.startswith("IP4.ADDRESS"):
+                ip = value
+        signal = 0
+        active = cmd([
+            "nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL",
+            "device", "wifi", "list", "--rescan", "no",
+        ])
+        for line in active.splitlines():
+            parts = line.split(":")
+            if parts and parts[0] == "*" and len(parts) >= 3:
+                try:
+                    signal = int(parts[2])
+                except ValueError:
+                    pass
+                if not ssid and parts[1]:
+                    ssid = parts[1]
+                break
+        return state or "Unknown", ssid or "Not connected", signal, ip
+
+    def refresh_info(self):
+        self.info = self.wifi_info()
+        self.last_refresh = time.time()
+        self.refresh_pending = False
+        self.queue_draw()
+        return False
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, 12)
+        cr.set_source_rgba(*rgba(c["bg"], 0.95))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], 0.65))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        if not self.refresh_pending and time.time() - self.last_refresh > 1.0:
+            self.refresh_pending = True
+            GLib.idle_add(self.refresh_info)
+        state, ssid, signal, ip = self.info
+
+        cr.select_font_face("JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(11)
+        cr.set_source_rgba(*rgba(c["accent"], 1))
+        cr.move_to(14, 23)
+        cr.show_text("Wi-Fi")
+        cr.select_font_face("JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10)
+        cr.set_source_rgba(*rgba(c["dim"], 1))
+        cr.move_to(60, 23)
+        cr.show_text(state)
+
+        cr.set_source_rgba(*rgba(c["fg"], 1))
+        cr.set_font_size(10)
+        cr.move_to(14, 46)
+        cr.show_text(self.short(ssid, 26))
+
+        cr.set_source_rgba(*rgba(c["dim"], 1))
+        detail = f"{signal}%  ·  {self.short(ip, 20)}" if ip else f"{signal}%"
+        cr.move_to(14, 68)
+        cr.show_text(detail)
+
+        bars = max(0, min(4, int(round(signal / 25.0))))
+        for i in range(4):
+            bh = 4 + i * 4
+            active = i < bars
+            cr.set_source_rgba(*rgba(c["accent"] if active else c["dim"], 1.0 if active else 0.3))
+            cr.rectangle(226 + i * 7, 32 - bh, 4, bh)
+            cr.fill()
+        return False
+
+
+class LevelTip(Gtk.Window):
+    """Hover card for volume or brightness: value plus a level bar."""
+
+    def __init__(self, ui, kind):
+        self.ui = ui
+        self.kind = kind
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, f"desktop-{kind}-tip", 210, 70)
+        self.alpha = 0.0
+        self.title = "Volume" if kind == "volume" else "Brightness"
+        self.info = ("…", 0, False)
+        self.last_refresh = 0.0
+        self.refresh_pending = False
+        self.connect("draw", self.on_draw)
+        self.show_all()
+        override_redirect(self)
+
+    def refresh_info(self):
+        if self.kind == "volume":
+            raw = cmd(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+            pct = 0
+            for token in raw.replace(",", " ").split():
+                if "%" in token:
+                    digits = token.split("%", 1)[0]
+                    if digits.isdigit():
+                        pct = int(digits)
+                        break
+            muted = "yes" in cmd(
+                ["pactl", "get-sink-mute", "@DEFAULT_SINK@"]
+            ).lower()
+            label = "Muted" if muted else f"{pct}%"
+        else:
+            try:
+                cur = int(cmd(["brightnessctl", "get"]) or 0)
+                maxv = int(cmd(["brightnessctl", "max"]) or 1)
+            except ValueError:
+                cur, maxv = 0, 1
+            pct = int(cur * 100 / maxv) if maxv > 0 else 0
+            muted = False
+            label = f"{pct}%"
+        self.info = (label, max(0, min(100, pct)), muted)
+        self.last_refresh = time.time()
+        self.refresh_pending = False
+        self.queue_draw()
+        return False
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, 12)
+        cr.set_source_rgba(*rgba(c["bg"], 0.95))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], 0.65))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        if not self.refresh_pending and time.time() - self.last_refresh > 1.0:
+            self.refresh_pending = True
+            GLib.idle_add(self.refresh_info)
+        label, pct, muted = self.info
+
+        cr.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD
+        )
+        cr.set_font_size(11)
+        cr.set_source_rgba(*rgba(c["accent"], 1))
+        cr.move_to(14, 24)
+        cr.show_text(self.title)
+        cr.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL
+        )
+        cr.set_font_size(10)
+        cr.set_source_rgba(*rgba(c["urgent"] if muted else c["fg"], 1))
+        cr.move_to(118, 24)
+        cr.show_text(label)
+
+        bar_x, bar_y, bar_w, bar_h = 14, 45, 182, 5
+        rounded(cr, bar_x, bar_y, bar_w, bar_h, 2.5)
+        cr.set_source_rgba(*rgba(c["dim"], 0.25))
+        cr.fill()
+        if pct > 0:
+            rounded(cr, bar_x, bar_y, bar_w * pct / 100.0, bar_h, 2.5)
+            cr.set_source_rgba(*rgba(c["urgent"] if muted else c["accent"], 0.9))
+            cr.fill()
+
+        cr.set_source_rgba(*rgba(c["dim"], 1))
+        cr.set_font_size(9)
+        cr.move_to(14, 63)
+        cr.show_text("Click to open slider")
+        return False
+
+
+class PowerTip(Gtk.Window):
+    """Small hover hint for the power button."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        Gtk.Window.__init__(self, type=Gtk.WindowType.POPUP)
+        popup_init(self, "desktop-power-tip", 190, 62)
+        self.alpha = 0.0
+        self.connect("draw", self.on_draw)
+        self.show_all()
+        override_redirect(self)
+
+    def on_draw(self, widget, cr):
+        w, h = self.get_allocation().width, self.get_allocation().height
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        c = self.ui.colors
+        rounded(cr, 0.5, 0.5, w - 1, h - 1, 12)
+        cr.set_source_rgba(*rgba(c["bg"], 0.95))
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgba(c["accent"], 0.65))
+        cr.set_line_width(1)
+        cr.stroke()
+
+        cr.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD
+        )
+        cr.set_font_size(11)
+        cr.set_source_rgba(*rgba(c["accent"], 1))
+        cr.move_to(14, 25)
+        cr.show_text("Power")
+        cr.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL
+        )
+        cr.set_font_size(9)
+        cr.set_source_rgba(*rgba(c["dim"], 1))
+        cr.move_to(62, 25)
+        cr.show_text("Click for options")
+        return False
+
+
+class PowerMenu(Gtk.Window):
+    """Centered themed menu with power off, sleep, restart and logout."""
+
+    OPTIONS = (
+        ("Power off", ["systemctl", "poweroff"]),
+        ("Sleep", ["systemctl", "suspend"]),
+        ("Restart", ["systemctl", "reboot"]),
+        ("Logout", ["i3-msg", "exit"]),
+    )
+
+    def __init__(self, ui):
+        Gtk.Window.__init__(self, type=Gtk.WindowType.TOPLEVEL)
+        self.ui = ui
+        self.set_title("Power")
+        self.set_wmclass("Desktop-shell-ui", "Desktop-shell-ui")
+        self.set_decorated(False)
+        self.set_app_paintable(True)
+        visual = Gdk.Screen.get_default().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_accept_focus(True)
+        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.set_default_size(360, -1)
+        self.shown_at = 0.0
+        self.get_style_context().add_class("power-menu")
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", self.on_focus_out)
+        self.apply_css()
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        box.set_border_width(18)
+        self.add(box)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        mark = Gtk.Label(label="")
+        mark.get_style_context().add_class("power-icon")
+        title = Gtk.Label(label="<b>Power</b>", use_markup=True)
+        title.set_xalign(0)
+        header.pack_start(mark, False, False, 0)
+        header.pack_start(title, True, True, 0)
+        box.add(header)
+
+        hint = Gtk.Label(label="Choose an action")
+        hint.set_xalign(0)
+        hint.get_style_context().add_class("power-hint")
+        box.add(hint)
+
+        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        sep.get_style_context().add_class("power-sep")
+        box.add(sep)
+
+        icons = {"Power off": "", "Sleep": "", "Restart": "", "Logout": ""}
+        for label, argv in self.OPTIONS:
+            button = Gtk.Button()
+            button.get_style_context().add_class("power-row-button")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            row.get_style_context().add_class("power-row")
+            icon = Gtk.Label(label=icons[label])
+            icon.set_xalign(0)
+            icon.get_style_context().add_class("row-icon")
+            text = Gtk.Label(label=label)
+            text.set_xalign(0)
+            text.set_hexpand(True)
+            row.pack_start(icon, False, False, 0)
+            row.pack_start(text, True, True, 0)
+            button.add(row)
+            button.connect("clicked", self.run_action, (label, argv))
+            box.add(button)
+
+        theme_name = (ROOT / "current").read_text().strip() or "forest"
+        footer = Gtk.Label(label=f"{theme_name}  //  desktop")
+        footer.set_xalign(0)
+        footer.get_style_context().add_class("power-footer")
+        box.add(footer)
+
+    def apply_css(self):
+        c = self.ui.colors
+        css = f"""
+        window.power-menu {{
+            background-color: {css_color(c['bg'], 0.90)};
+            border: 1px solid {css_color(c['dim'], 0.50)};
+            border-radius: 16px;
+        }}
+        window.power-menu label {{
+            color: {css_color(c['dim'], 0.95)};
+            font-family: 'JetBrains Mono';
+            font-size: 10pt;
+        }}
+        window.power-menu .power-icon {{
+            color: {c['accent']};
+            font-family: 'Font Awesome';
+            font-size: 16pt;
+        }}
+        window.power-menu .power-hint {{
+            color: {css_color(c['dim'], 0.72)};
+            font-size: 9pt;
+        }}
+        window.power-menu .power-row-button {{
+            background-color: {css_color(c['surface'], 0.55)};
+            border: 1px solid {css_color(c['dim'], 0.35)};
+            border-radius: 9px;
+            padding: 6px 10px;
+        }}
+        window.power-menu .row-icon {{
+            color: {css_color(c['accent'], 0.90)};
+            font-family: 'Font Awesome';
+            font-size: 12pt;
+            min-width: 18px;
+        }}
+        window.power-menu .power-row-button:hover {{
+            background-color: {css_color(c['accent'], 0.82)};
+            border-color: {c['accent']};
+        }}
+        window.power-menu .power-row-button:hover label {{ color: {c['bg']}; }}
+        window.power-menu .power-footer {{
+            color: {css_color(c['dim'], 0.55)};
+            font-size: 8pt;
+        }}
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode())
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def show_menu(self):
+        self.shown_at = time.time()
+        try:
+            (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+             / "desktop-power-menu.state").write_text("1")
+        except Exception:
+            pass
+        self.show_all()
+        self.present()
+        x, y = (self.ui.sw - 360) // 2, (self.ui.sh - 290) // 2
+        self.move(x, y)
+        try:
+            self.get_window().move(x, y)
+        except Exception:
+            pass
+        self.grab_focus()
+
+    def hide_menu(self):
+        self.hide()
+        try:
+            (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+             / "desktop-power-menu.state").unlink()
+        except Exception:
+            pass
+
+    def run_action(self, _widget, payload):
+        label, argv = payload
+        self.hide_menu()
+        if os.environ.get("Desktop_POWER_DRY_RUN") == "1":
+            try:
+                (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+                 / "desktop-power-click").write_text(label + "\n")
+            except Exception:
+                pass
+            return
+        try:
+            subprocess.Popen(argv, start_new_session=True)
+        except Exception:
+            pass
+
+    def on_key(self, _widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.hide_menu()
+            return True
+        return False
+
+    def on_focus_out(self, _widget, _event):
+        if time.time() - self.shown_at > 0.5:
+            self.hide_menu()
+        return False
+
+
+class ClipboardPopup(Gtk.Window):
+    """Instant themed clipboard popup owned by the persistent shell daemon."""
+
+    def __init__(self, ui):
+        Gtk.Window.__init__(self, type=Gtk.WindowType.TOPLEVEL)
+        self.ui = ui
+        self.set_title("Clipboard")
+        self.set_decorated(False)
+        self.set_app_paintable(True)
+        visual = Gdk.Screen.get_default().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_accept_focus(True)
+        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.set_default_size(460, -1)
+        self.get_style_context().add_class("clipboard-popup")
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", self.on_focus_out)
+        self.apply_css()
+
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.box.set_border_width(14)
+        self.add(self.box)
+
+        title = Gtk.Label(label="<b>Clipboard</b>", use_markup=True)
+        title.set_xalign(0)
+        self.box.add(title)
+
+        self.history_list = Gtk.ListBox()
+        self.history_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_min_content_height(180)
+        scroll.add(self.history_list)
+        self.box.add(scroll)
+
+        hint = Gtk.Label(label="<i>Click an item to copy it back</i>", use_markup=True)
+        hint.set_xalign(0)
+        self.box.add(hint)
+
+    def apply_css(self):
+        c = self.ui.colors
+        css = f"""
+        window.clipboard-popup {{
+            background-color: {css_color(c['bg'], 0.96)};
+            border: 1px solid {c['accent']};
+            border-radius: 14px;
+        }}
+        label {{ color: {c['fg']}; font-family: 'JetBrains Mono'; font-size: 10pt; }}
+        button {{
+            background-color: {css_color(c['surface'], 0.92)};
+            color: {c['fg']};
+            border: 1px solid {c['accent']};
+            border-radius: 8px;
+            padding: 5px 9px;
+        }}
+        button:hover {{ background-color: {c['accent']}; color: {c['bg']}; }}
+        listbox, viewport {{ background-color: transparent; }}
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode())
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    @staticmethod
+    def short(text):
+        text = " ".join(text.split())
+        return text[:72] + ("…" if len(text) > 72 else "")
+
+    def refresh(self):
+        for child in self.history_list.get_children():
+            self.history_list.remove(child)
+
+        path = Path.home() / ".local/state/desktop-clipboard/history.json"
+        history = []
+        try:
+            data = json.loads(path.read_text())
+            if isinstance(data, list):
+                history = [str(item) for item in data if str(item).strip()]
+        except Exception:
+            pass
+
+        if not history:
+            label = Gtk.Label(label="Nothing copied yet")
+            label.set_xalign(0)
+            self.history_list.add(label)
+        for text in history[:12]:
+            button = Gtk.Button(label=self.short(text))
+            child = button.get_child()
+            if child is not None and hasattr(child, "set_xalign"):
+                child.set_xalign(0.0)
+            button.set_tooltip_text(text)
+            button.connect("clicked", self.on_copy, text)
+            self.history_list.add(button)
+        self.show_all()
+
+    def show_at(self):
+        self.refresh()
+        self.move(self.ui.sw - 484, self.ui.bar_h + 8)
+        self.show_all()
+        self.present()
+
+    def on_key(self, widget, event):
+        if event.keyval == Gdk.keyval_from_name("Escape"):
+            self.hide()
+            return True
+        return False
+
+    def on_focus_out(self, widget, event):
+        def maybe_hide():
+            if not self.is_active():
+                self.hide()
+            return False
+        GLib.timeout_add(220, maybe_hide)
+        return False
+
+    def on_copy(self, button, text):
+        try:
+            proc = subprocess.Popen(
+                ["xclip", "-selection", "clipboard"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            proc.communicate(text.encode("utf-8"), timeout=2)
+        except Exception:
+            pass
+        self.hide()
+
+
+def popup_init(win, title, width, height):
+    win.set_title(title)
+    win.set_decorated(False)
+    win.set_app_paintable(True)
+    visual = Gdk.Screen.get_default().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_keep_above(True)
+    win.set_skip_taskbar_hint(True)
+    win.set_skip_pager_hint(True)
+    win.set_accept_focus(False)
+    win.set_focus_on_map(False)
+    win.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+    win.set_size_request(width, height)
+
+    event_mask = (
+        Gdk.EventMask.ENTER_NOTIFY_MASK
+        | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        | Gdk.EventMask.BUTTON_PRESS_MASK
+        | Gdk.EventMask.POINTER_MOTION_MASK
+    )
+
+    def on_realize(widget, data=None):
+        window = widget.get_window()
+        window.set_events(window.get_events() | event_mask)
+
+    win.connect("realize", on_realize)
+
+
+class ShellUI:
+    def __init__(self):
+        self.colors = colors()
+        screen = Gdk.Screen.get_default()
+        self.sw, self.sh = screen.get_width(), screen.get_height()
+        try:
+            self.bar_h = int(cmd(["sed", "-n", "s/^bar_height *= *//p",
+                                  str(Path.home() / ".config/desktop/settings.conf")]) or 30)
+        except ValueError:
+            self.bar_h = 30
+
+        settings = Path.home() / ".config/desktop/settings.conf"
+
+        def enabled(key, default=True):
+            raw = cmd(["sed", "-n", f"s/^{key} *= *//p", str(settings)])
+            return default if raw == "" else raw == "1"
+
+        self.use_controls = enabled("hover_controls")
+        self.use_dock = enabled("minimize_dock")
+
+        self.controls = ActiveControls(self)
+        self.dock = Dock(self)
+        self.tip = Tooltip(self)
+        self.battip = BatteryTip(self)
+        self.wifitip = WiFiTip(self)
+        self.voltip = LevelTip(self, "volume")
+        self.britip = LevelTip(self, "brightness")
+        self.powertip = PowerTip(self)
+        self.power_menu = PowerMenu(self)
+        self.clipboard_popup = ClipboardPopup(self)
+        runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+        self.clip_trigger = runtime_dir / "desktop-clipboard-trigger"
+        self.dock_trigger = runtime_dir / "desktop-dock-trigger"
+        self.power_trigger = runtime_dir / "desktop-power-trigger"
+        self.last_clip_token = ""
+        self.last_dock_token = ""
+        try:
+            self.last_power_token = self.power_trigger.read_text().strip()
+        except Exception:
+            self.last_power_token = ""
+        self.last_restore = (0, 0.0)
+        if not self.use_controls:
+            self.controls.hide()
+        if not self.use_dock:
+            self.dock.hide()
+        self.our_ids = set()
+        self.minimized = []
+        self.info_cache = {}
+        self.seen = set()
+        self.show_until = 0.0
+        self.last_tree = 0.0
+        self.dock_offset = 0.0
+        self.dock_target = 0.0
+        self.tip_alpha = 0.0
+        self.tip_target = 0.0
+        self.battip_alpha = 0.0
+        self.battip_target = 0.0
+        self.wifi_alpha = 0.0
+        self.wifi_target = 0.0
+        self.vol_alpha = 0.0
+        self.vol_target = 0.0
+        self.bri_alpha = 0.0
+        self.bri_target = 0.0
+        self.power_alpha = 0.0
+        self.power_target = 0.0
+        self.tip_suppress_until = 0.0
+        self.last_clip = ""
+        self.pointer = (0, 0)
+        self.active = 0
+
+        # Poll the pointer with XQueryPointer instead of selecting root events:
+        # other clients may already own the root event mask, which makes GTK's
+        # override-redirect popups unreliable for hover/click handling.
+        self.xd = None
+        self.button_down = False
+        try:
+            from Xlib import X, display
+            self.X = X
+            self.xd = display.Display()
+            self.root = self.xd.screen().root
+            GLib.timeout_add(20, self.poll_pointer)
+        except Exception:
+            pass
+
+        self.tip.move(self.sw - 208, self.bar_h + 8)
+        self.batt_zone = self.battery_zone()
+        self.wifi_zone = self.wifi_hot_zone()
+        self.vol_zone = self.volume_zone()
+        self.bri_zone = self.brightness_zone()
+        self.power_zone = self.power_button_zone()
+        self.last_tray_zone = time.time()
+        self.battip.move(max(8, self.batt_zone[0] - 236), self.bar_h + 8)
+        self.wifitip.move(max(8, self.wifi_zone[0] - 268), self.bar_h + 8)
+        self.voltip.move(max(8, self.vol_zone[1] - 216), self.bar_h + 8)
+        self.britip.move(max(8, self.bri_zone[1] - 216), self.bar_h + 8)
+        self.powertip.move(max(8, self.power_zone[1] - 196), self.bar_h + 8)
+        self.dock.move((self.sw - 200) // 2, self.sh)
+        GLib.timeout_add(25, self.animate)
+        GLib.timeout_add(220, self.poll)
+        GLib.timeout_add(1000, self.poll_clipboard)
+        GLib.timeout_add(50, self.poll_clipboard_trigger)
+        GLib.timeout_add(50, self.poll_dock_trigger)
+        GLib.timeout_add(50, self.poll_power_trigger)
+
+    def window_action(self, index):
+        action = ("min", "max", "close")[index]
+        subprocess.Popen(["desktop-windowctl", action])
+
+    def poll_clipboard(self):
+        """Record text clipboard changes for desktop-controls clipboard."""
+        text = cmd(["xclip", "-selection", "clipboard", "-o"], timeout=1).strip()
+        if not text or text == self.last_clip:
+            return True
+        self.last_clip = text
+        text = text[:4000]
+
+        history = []
+        path = Path.home() / ".local/state/desktop-clipboard/history.json"
+        try:
+            data = json.loads(path.read_text())
+            if isinstance(data, list):
+                history = [str(item) for item in data if str(item).strip()]
+        except Exception:
+            pass
+
+        history = [item for item in history if item != text]
+        history.insert(0, text)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(history[:30], indent=2))
+        except Exception:
+            pass
+        if self.clipboard_popup.get_visible():
+            self.clipboard_popup.refresh()
+        return True
+
+    def poll_clipboard_trigger(self):
+        """Show the clipboard card immediately when Super+V is pressed."""
+        try:
+            token = self.clip_trigger.read_text().strip()
+        except Exception:
+            return True
+        if token and token != self.last_clip_token:
+            self.last_clip_token = token
+            self.clipboard_popup.show_at()
+        return True
+
+    def poll_power_trigger(self):
+        """Show the centered power menu when the bar icon or hotkey is used."""
+        try:
+            token = self.power_trigger.read_text().strip()
+        except Exception:
+            return True
+        if not token or token == self.last_power_token:
+            return True
+        self.last_power_token = token
+        if token == "close":
+            self.power_menu.hide_menu()
+        else:
+            self.power_menu.show_menu()
+        return True
+
+    def poll_dock_trigger(self):
+        """Reveal the minimized dock briefly when Super+N is pressed."""
+        try:
+            token = self.dock_trigger.read_text().strip()
+        except Exception:
+            return True
+        if token and token != self.last_dock_token:
+            self.last_dock_token = token
+            self.show_until = time.time() + 3.0
+        return True
+
+    def restore_window(self, wid):
+        # Ignore duplicate clicks on the same icon; `scratchpad show` toggles.
+        now = time.time()
+        if getattr(self, "last_restore", (0, 0.0))[0] == wid and now - self.last_restore[1] < 1.5:
+            return
+        self.last_restore = (wid, now)
+        self.minimized = [item for item in self.minimized if item["id"] != wid]
+        self.dock.set_items(self.minimized)
+        subprocess.Popen(["desktop-windowctl", "restore", str(wid)])
+        self.show_until = 0.0
+
+    # --- X/i3 queries ----------------------------------------------------
+    def pointer_position(self):
+        raw = cmd(["xdotool", "getmouselocation", "--shell"])
+        vals = {}
+        for line in raw.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                vals[k] = v
+        try:
+            return int(vals.get("X", 0)), int(vals.get("Y", 0))
+        except ValueError:
+            return 0, 0
+
+    def geometry(self, wid):
+        raw = cmd(["xdotool", "getwindowgeometry", "--shell", str(wid)])
+        vals = {}
+        for line in raw.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                vals[k] = v
+        try:
+            return (int(vals["X"]), int(vals["Y"]), int(vals["WIDTH"]), int(vals["HEIGHT"]))
+        except (KeyError, ValueError):
+            return None
+
+    def scratchpad_ids(self):
+        raw = cmd(["i3-msg", "-t", "get_tree"], timeout=3)
+        if not raw:
+            return []
+        try:
+            tree = json.loads(raw)
+        except ValueError:
+            return []
+
+        found = []
+
+        def collect(node):
+            if node.get("window"):
+                found.append(node)
+            for key in ("nodes", "floating_nodes"):
+                for child in node.get(key, []):
+                    collect(child)
+
+        def walk(node):
+            if node.get("name") == "__i3_scratch":
+                collect(node)
+                return True
+            for key in ("nodes", "floating_nodes"):
+                for child in node.get(key, []):
+                    if walk(child):
+                        return True
+            return False
+
+        walk(tree)
+        ids = []
+        for node in found:
+            for mark in node.get("marks", []):
+                if mark.startswith("desktopmin_"):
+                    try:
+                        ids.append(int(mark.split("_", 1)[1]))
+                    except ValueError:
+                        pass
+                    break
+        return ids
+
+    def info_for(self, wid):
+        if wid in self.info_cache:
+            return self.info_cache[wid]
+        title = cmd(["xdotool", "getwindowname", str(wid)]) or f"Window {wid}"
+        wm_class = cmd(["xprop", "-id", str(wid), "WM_CLASS"])
+        cls = ""
+        if "=" in wm_class:
+            parts = wm_class.split("=", 1)[1].strip().strip('"').split('", "')
+            cls = parts[-1] if parts else ""
+        info = {"id": wid, "title": title[:28], "class": cls}
+        self.info_cache[wid] = info
+        return info
+
+    # --- Root-level pointer events ---------------------------------------
+    def overlay_rect(self):
+        progress = self.controls.progress
+        width = 34 + 66 * progress
+        height = 14 + 16 * progress
+        return (self.controls.right - width - 8, self.controls.top + 6, width, height)
+
+    def dock_rect(self):
+        width = self.dock.get_allocation().width
+        return ((self.sw - width) // 2, int(self.sh - self.dock_offset), width, 58.0)
+
+    @staticmethod
+    def inside(rect, px, py):
+        x, y, w, h = rect
+        return x <= px < x + w and y <= py < y + h
+
+    def poll_pointer(self):
+        if self.xd is None:
+            return True
+        try:
+            p = self.root.query_pointer()
+            px, py = p.root_x, p.root_y
+            self.pointer = (px, py)
+            if self.use_controls:
+                inside = self.inside(self.overlay_rect(), px, py)
+                self.controls.hover = 1.0 if inside else 0.0
+                if inside:
+                    self.controls.hover_x = px - self.overlay_rect()[0]
+                else:
+                    self.controls.hover_x = -1
+            pressed = bool(p.mask & self.X.Button1Mask)
+            if pressed and not self.button_down:
+                self.handle_click(px, py)
+            self.button_down = pressed
+        except Exception:
+            pass
+        return True
+
+    def handle_click(self, px, py):
+        pz1, pz2 = self.power_zone
+        on_power = py <= self.bar_h + 6 and pz1 <= px <= pz2
+        if self.power_menu.get_visible():
+            if on_power or not self.inside(self.power_menu_rect(), px, py):
+                self.power_menu.hide_menu()
+            return
+        # Let the native nm-applet menu open without a hover card covering it.
+        self.tip_suppress_until = time.time() + 1.0
+        self.tip_target = 0.0
+        self.battip_target = 0.0
+        self.wifi_target = 0.0
+        self.vol_target = 0.0
+        self.bri_target = 0.0
+        self.power_target = 0.0
+        if self.use_controls and self.controls.visible_target > 0 and self.inside(self.overlay_rect(), px, py):
+            if self.controls.progress < 0.55:
+                self.controls.hover = 1.0
+            else:
+                x, y, w, h = self.overlay_rect()
+                index = min(2, max(0, int((px - x) // 33)))
+                self.window_action(index)
+            return
+        if (self.use_dock and self.minimized
+                and self.inside(self.dock_rect(), px, py)):
+            # Single click restores; keep the dock open briefly as feedback.
+            self.show_until = time.time() + 3.0
+            x, y, w, h = self.dock_rect()
+            index = int((px - x - 14) // 64)
+            if 0 <= index < len(self.minimized):
+                self.restore_window(self.minimized[index]["id"])
+            return
+        # The bar power glyph is drawn by the shell, so route its click here.
+        if on_power:
+            try:
+                self.power_trigger.write_text(f"{time.time()}\n")
+            except Exception:
+                pass
+
+    def tray_icon_geometry(self):
+        """Return (x, y, w, h) of the live nm-applet tray icon."""
+        xd = getattr(self, "xd", None)
+        root = getattr(self, "root", None)
+        if xd is None or root is None:
+            return None
+        try:
+            roots = list(root.query_tree().children)
+            polybars = [
+                w for w in roots
+                if "polybar" in " ".join(w.get_wm_class() or []).lower()
+            ]
+            stack = list(polybars or roots)
+            while stack:
+                win = stack.pop()
+                try:
+                    geom = win.get_geometry()
+                    cls = " ".join(win.get_wm_class() or []).lower()
+                    name = (win.get_wm_name() or "").lower()
+                    if (
+                        ("nm-applet" in cls or "nm-applet" in name or "wi-fi" in name)
+                        and geom.x > self.sw // 2
+                        and geom.y < self.bar_h + 20
+                        and 8 <= geom.width <= 40
+                    ):
+                        return (geom.x, geom.y, geom.width, geom.height)
+                    stack.extend(win.query_tree().children)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return None
+
+    def battery_zone(self):
+        """Battery glyph, padded by 2px, immediately left of the tray icon."""
+        geo = self.tray_icon_geometry()
+        if geo:
+            return (geo[0] - 32, geo[0] - 5)
+        return (self.sw - 116, self.sw - 92)
+
+    def wifi_hot_zone(self):
+        """Exact bounds of the nm-applet Wi-Fi icon, with 2px of slack."""
+        geo = self.tray_icon_geometry()
+        if geo:
+            x, _y, w, _h = geo
+            return (x - 2, x + w + 2)
+        return (self.sw - 90, self.sw - 70)
+
+    def volume_zone(self):
+        x = self.wifi_hot_zone()[0] + 2
+        return (x - 88, x - 60)
+
+    def brightness_zone(self):
+        x = self.wifi_hot_zone()[0] + 2
+        return (x - 55, x - 35)
+
+    def power_button_zone(self):
+        x = self.wifi_hot_zone()[0] + 2
+        return (x + 20, min(x + 39, self.sw - 40))
+
+    def power_menu_rect(self):
+        try:
+            x, y = self.power_menu.get_window().get_origin()
+        except Exception:
+            x, y = self.power_menu.get_position()
+        alloc = self.power_menu.get_allocation()
+        return (x, y, alloc.width, alloc.height)
+
+    # --- Main loop -------------------------------------------------------
+    def poll(self):
+        now = time.time()
+        if not self.our_ids:
+            for win in (self.controls, self.dock, self.tip, self.battip,
+                        self.wifitip, self.voltip, self.britip, self.powertip,
+                        self.power_menu, self.clipboard_popup):
+                try:
+                    self.our_ids.add(win.get_window().get_xid())
+                except Exception:
+                    pass
+
+        self.pointer = self.pointer_position()
+        active_raw = cmd(["xdotool", "getactivewindow"])
+        try:
+            self.active = int(active_raw) if active_raw else 0
+        except ValueError:
+            self.active = 0
+
+        if now - self.last_tree > 0.6:
+            self.last_tree = now
+            ids = self.scratchpad_ids()
+            previous = {item["id"] for item in self.minimized}
+            if len(ids) > len(previous):
+                self.show_until = now + 3.0
+            self.minimized = [self.info_for(i) for i in ids]
+            self.dock.set_items(self.minimized)
+
+        min_ids = {item["id"] for item in self.minimized}
+        valid = self.active and self.active not in self.our_ids and self.active not in min_ids
+
+        if valid and self.active not in self.seen:
+            self.show_until = 0.0
+        if valid:
+            self.seen.add(self.active)
+
+        if valid and self.use_controls:
+            geom = self.geometry(self.active)
+            if geom:
+                self.controls.set_geometry(*geom)
+            self.controls.visible_target = 1.0
+        else:
+            self.controls.visible_target = 0.0
+
+        px, py = self.pointer
+        hot = py >= self.sh - 28
+        force = self.active in min_ids or now < self.show_until
+        if self.use_dock and self.minimized:
+            self.dock_target = 58.0 if (hot or force) else 20.0
+        else:
+            self.dock_target = 0.0
+
+        # All right-side hotspots are derived from the live nm-applet icon.
+        if now - self.last_tray_zone > 2.0:
+            self.batt_zone = self.battery_zone()
+            self.wifi_zone = self.wifi_hot_zone()
+            self.vol_zone = self.volume_zone()
+            self.bri_zone = self.brightness_zone()
+            self.power_zone = self.power_button_zone()
+            self.battip.move(max(8, self.batt_zone[0] - 236), self.bar_h + 8)
+            self.wifitip.move(max(8, self.wifi_zone[0] - 268), self.bar_h + 8)
+            self.voltip.move(max(8, self.vol_zone[1] - 216), self.bar_h + 8)
+            self.britip.move(max(8, self.bri_zone[1] - 216), self.bar_h + 8)
+            self.powertip.move(max(8, self.power_zone[1] - 196), self.bar_h + 8)
+            self.last_tray_zone = now
+        near_bar = py <= self.bar_h + 6
+        allowed = now >= self.tip_suppress_until
+        bx1, bx2 = self.batt_zone
+        wx1, wx2 = self.wifi_zone
+        vx1, vx2 = self.vol_zone
+        ix1, ix2 = self.bri_zone
+        px1, px2 = self.power_zone
+        self.tip_target = 1.0 if (allowed and near_bar and px >= self.sw - 48) else 0.0
+        self.battip_target = 1.0 if (allowed and near_bar and bx1 <= px <= bx2) else 0.0
+        self.wifi_target = 1.0 if (allowed and near_bar and wx1 <= px <= wx2) else 0.0
+        self.vol_target = 1.0 if (allowed and near_bar and vx1 <= px <= vx2) else 0.0
+        self.bri_target = 1.0 if (allowed and near_bar and ix1 <= px <= ix2) else 0.0
+        self.power_target = 1.0 if (allowed and near_bar and px1 <= px <= px2) else 0.0
+        return True
+
+    def animate(self):
+        self.controls.advance()
+
+        self.dock_offset += (self.dock_target - self.dock_offset) * 0.22
+        if abs(self.dock_offset - self.dock_target) < 0.4:
+            self.dock_offset = self.dock_target
+        y = int(self.sh - self.dock_offset)
+        self.dock.move((self.sw - self.dock.get_allocation().width) // 2, y)
+        if self.dock_offset < 2 or not self.minimized:
+            if self.dock.get_visible():
+                self.dock.hide()
+        else:
+            if not self.dock.get_visible() and self.minimized:
+                self.dock.show_all()
+            try:
+                self.dock.get_window().raise_()
+            except Exception:
+                pass
+
+        self.tip_alpha += (self.tip_target - self.tip_alpha) * 0.22
+        if abs(self.tip_alpha - self.tip_target) < 0.01:
+            self.tip_alpha = self.tip_target
+        self.tip.set_opacity(self.tip_alpha)
+        if self.tip_alpha < 0.02:
+            if self.tip.get_visible():
+                self.tip.hide()
+        else:
+            if not self.tip.get_visible():
+                self.tip.show_all()
+            self.tip.queue_draw()
+
+        self.battip_alpha += (self.battip_target - self.battip_alpha) * 0.22
+        if abs(self.battip_alpha - self.battip_target) < 0.01:
+            self.battip_alpha = self.battip_target
+        self.battip.set_opacity(self.battip_alpha)
+        if self.battip_alpha < 0.02:
+            if self.battip.get_visible():
+                self.battip.hide()
+        else:
+            if not self.battip.get_visible():
+                self.battip.show_all()
+            self.battip.queue_draw()
+
+        self.wifi_alpha += (self.wifi_target - self.wifi_alpha) * 0.22
+        if abs(self.wifi_alpha - self.wifi_target) < 0.01:
+            self.wifi_alpha = self.wifi_target
+        self.wifitip.set_opacity(self.wifi_alpha)
+        if self.wifi_alpha < 0.02:
+            if self.wifitip.get_visible():
+                self.wifitip.hide()
+        else:
+            if not self.wifitip.get_visible():
+                self.wifitip.show_all()
+            self.wifitip.queue_draw()
+
+        for win, alpha_name, target_name in (
+            (self.voltip, "vol_alpha", "vol_target"),
+            (self.britip, "bri_alpha", "bri_target"),
+            (self.powertip, "power_alpha", "power_target"),
+        ):
+            alpha = getattr(self, alpha_name) + (
+                getattr(self, target_name) - getattr(self, alpha_name)
+            ) * 0.22
+            if abs(alpha - getattr(self, target_name)) < 0.01:
+                alpha = getattr(self, target_name)
+            setattr(self, alpha_name, alpha)
+            win.set_opacity(alpha)
+            if alpha < 0.02:
+                if win.get_visible():
+                    win.hide()
+            else:
+                if not win.get_visible():
+                    win.show_all()
+                win.queue_draw()
+        return True
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "once":
+        print("desktop-shell-ui is a persistent daemon; run it without arguments")
+        return 0
+    ShellUI()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

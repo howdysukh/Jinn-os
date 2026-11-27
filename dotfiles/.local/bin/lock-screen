@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Lock the Desktop desktop with a themed i3lock background.
+set -u
+export PATH="$HOME/.local/bin:$PATH"
+
+ROOT="$HOME/.local/share/desktop-themes"
+THEME="$(cat "$ROOT/current" 2>/dev/null || echo minimal-dark)"
+[ -d "$ROOT/themes/$THEME" ] || THEME="minimal-dark"
+
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+IMAGE="$RUNTIME/desktop-lock.png"
+
+python3 "$ROOT/generate-lock.py" "$THEME" "$IMAGE" >/dev/null 2>&1 || IMAGE=""
+BG="$(. "$ROOT/themes/$THEME/i3.conf" 2>/dev/null && printf '%s' "$BG")"
+BG="${BG:-111316}"
+
+if [ -n "$IMAGE" ] && [ -f "$IMAGE" ]; then
+    exec i3lock -c "$BG" -i "$IMAGE" "$@"
+fi
+exec i3lock -c "$BG" "$@"

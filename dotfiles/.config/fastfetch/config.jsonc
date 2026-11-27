@@ -1,0 +1,25 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "source": "Linux_small"
+  },
+  "display": {
+    "separator": "  ",
+    "color": "38;2;122;162;247",
+    "key": {
+      "width": 10
+    }
+  },
+  "modules": [
+    "separator",
+    "os",
+    "shell",
+    "terminal",
+    "uptime",
+    "cpu",
+    "memory",
+    "battery",
+    "localip",
+    "colors"
+  ]
+}

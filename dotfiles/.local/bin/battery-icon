@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Themed battery icon: glyph changes with charge level, no percentage in bar."""
+import configparser
+from pathlib import Path
+
+ROOT = Path.home() / ".local/share/desktop-themes"
+BAT = Path("/sys/class/power_supply/BAT0")
+
+
+def palette():
+    name = (ROOT / "current").read_text().strip() or "minimal-dark"
+    cp = configparser.ConfigParser()
+    cp.read(ROOT / "themes" / name / "polybar.ini")
+    c = cp["colors"]
+    return c["accent"], c["accent2"], c["dim"], c["urgent"]
+
+
+def read(name, default=0):
+    try:
+        return int((BAT / name).read_text().strip())
+    except Exception:
+        return default
+
+
+def main():
+    accent, accent2, dim, urgent = palette()
+    pct = read("capacity", 0)
+    status = ""
+    try:
+        status = (BAT / "status").read_text().strip()
+    except Exception:
+        pass
+    charging = status.lower() == "charging"
+
+    if pct >= 90:
+        glyph = ""
+    elif pct >= 65:
+        glyph = ""
+    elif pct >= 40:
+        glyph = ""
+    elif pct >= 15:
+        glyph = ""
+    else:
+        glyph = ""
+
+    if pct <= 15 and not charging:
+        color = urgent
+    elif charging:
+        color = accent2
+    else:
+        color = accent
+
+    prefix = "" if charging else ""
+    # format-font=4 already selects Font Awesome; no extra tags needed.
+    print(f"%{{F{color}}}{prefix}{glyph}%{{F-}}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

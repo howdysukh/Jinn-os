@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Chromium launcher tuned for the low-power desktop and the dark-mode toggle.
+set -u
+STATE="$HOME/.config/desktop/dark-mode"
+
+flags=(
+    --process-per-site
+    --disable-gpu-rasterization
+    --disable-background-networking
+    --disable-domain-reliability
+    --disable-sync
+    --disable-features=Translate,OptimizationHints,InterestFeedContentSuggestions
+    --no-first-run
+)
+
+if [ ! -f "$STATE" ] || grep -q '^on$' "$STATE"; then
+    flags+=(--force-dark-mode)
+fi
+
+exec /usr/bin/chromium "${flags[@]}" "$@"

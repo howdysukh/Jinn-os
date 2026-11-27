@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Briefly reveal the minimised-app dock without moving the pointer.
+trigger="${XDG_RUNTIME_DIR:-/tmp}/desktop-dock-trigger"
+printf '%s\n' "$(date +%s%N)" > "$trigger"

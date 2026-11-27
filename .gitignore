@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+*.log
+*.bak
+*.jinn-new
+.venv/
+.DS_Store
+/*.tar.gz
+/*.tar.xz

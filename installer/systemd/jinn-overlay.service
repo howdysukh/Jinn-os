@@ -1,0 +1,12 @@
+[Unit]
+Description=Jinn OS shell overlay state service
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/jinn-overlay
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

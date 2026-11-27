@@ -1,0 +1,18 @@
+[Icon Theme]
+Name=Desktop Modern
+Comment=Modern WiFi icons for the Desktop desktop
+Inherits=Adwaita
+
+Directories=status/symbolic,apps/48
+
+[status/symbolic]
+Size=16
+Type=Scalable
+MinSize=8
+MaxSize=512
+Context=Status
+
+[apps/48]
+Size=48
+Type=Fixed
+Context=Applications

@@ -11,8 +11,10 @@ The same GTK installer can also run from a live Debian session, but there is no 
 - Debian 13
 - A normal unprivileged user with `sudo`
 - Internet access to Debian repositories
-- Xorg (the desktop is X11/i3)
+- **An already running graphical X11 session** — this is important because the installer itself is a GTK app. During Debian VM setup, choose a desktop environment, or install `xorg`/`xinit` and boot into X before running Jinn.
 - A display resolution around 1366×768 is the design target, but the desktop scales to other sizes
+
+Jinn installs the complete desktop packages and dotfiles, but it does not start the very first X session for you.
 
 ---
 

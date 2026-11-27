@@ -87,5 +87,11 @@ env_args=(
 [[ -n "$dbus_address" ]] && env_args+=("DBUS_SESSION_BUS_ADDRESS=$dbus_address")
 [[ -n "$xauthority" ]] && env_args+=("XAUTHORITY=$xauthority")
 
+if [[ " $* " != *" --help "* && " $* " != *" -h "* ]]; then
+  if [[ -z "${DISPLAY:-}" && ! -S /tmp/.X11-unix/X0 ]]; then
+    die "No graphical X11 session found. Boot the VM into a desktop session first, or pass --help to see options."
+  fi
+fi
+
 log "Starting Jinn OS installer as $target_user"
 exec "${run_as[@]}" env "${env_args[@]}" python3 -m installer.app "$@"

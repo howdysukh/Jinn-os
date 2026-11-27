@@ -2,6 +2,116 @@ name: core
 title: Core desktop
 description: The refined Jinn OS desktop, installed as currently shipped.
 packages:
+  - name: xorg
+    description: X11 display server
+    required: true
+    default: true
+    tags: [desktop, x11]
+  - name: xinit
+    description: X11 session starter
+    required: true
+    default: true
+    tags: [desktop, x11]
+  - name: dbus-x11
+    description: DBus launch helper for X11 sessions
+    required: true
+    default: true
+    tags: [desktop, x11]
+  - name: network-manager
+    description: NetworkManager daemon
+    required: true
+    default: true
+    tags: [desktop, wifi]
+  - name: pipewire
+    description: Modern audio server
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: pipewire-pulse
+    description: PulseAudio compatibility for PipeWire
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: pipewire-alsa
+    description: ALSA compatibility for PipeWire
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: wireplumber
+    description: PipeWire session manager
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: pulseaudio-utils
+    description: pactl and related audio controls
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: alsa-utils
+    description: ALSA mixer utilities
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: pavucontrol
+    description: Volume control panel used by Settings
+    required: true
+    default: true
+    tags: [desktop, audio]
+  - name: xfce4-power-manager
+    description: Laptop power and brightness integration
+    required: true
+    default: true
+    tags: [desktop, laptop]
+  - name: xfce4-panel
+    description: XFCE panel services used by Settings
+    required: true
+    default: true
+    tags: [desktop]
+  - name: xfce4-session
+    description: XFCE session components used by Settings
+    required: true
+    default: true
+    tags: [desktop]
+  - name: xinput
+    description: Input device inspection and touchpad testing
+    required: true
+    default: true
+    tags: [desktop, input]
+  - name: feh
+    description: Wallpaper setter used by the theme scripts
+    required: true
+    default: true
+    tags: [desktop, themes]
+  - name: fastfetch
+    description: Terminal summary used by Kitty
+    required: true
+    default: true
+    tags: [desktop, terminal]
+  - name: python3-xlib
+    description: X11 queries used by desktop widgets
+    required: true
+    default: true
+    tags: [desktop]
+  - name: python3-cairo
+    description: Cairo bindings used by overlay drawing
+    required: true
+    default: true
+    tags: [desktop]
+  - name: python3-pil
+    description: Image helpers for lock and wallpaper generation
+    required: true
+    default: true
+    tags: [desktop, themes]
+  - name: fonts-font-awesome
+    description: Icon font used by Polybar and menus
+    required: true
+    default: true
+    tags: [desktop, fonts]
+  - name: fonts-jetbrains-mono
+    description: Monospace font used by Kitty and bars
+    required: true
+    default: true
+    tags: [desktop, fonts]
   - name: i3
     description: Tiling window manager for X11
     required: true

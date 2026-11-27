@@ -47,6 +47,8 @@ sudo ./install.sh
 
 The bootstrap script checks Debian, installs the installer's own dependencies, then opens the GTK installer as the invoking user.
 
+> The installer is graphical, so the VM must already be booted into an X11 desktop session when you run it. If you installed Debian without a desktop, install `xorg`/`xinit` and start X first.
+
 Normal installation **does not touch disks or partitions**. Disk tools live only in **Advanced** and require explicit typed confirmation.
 
 See [docs/INSTALL.md](docs/INSTALL.md) for the full walkthrough.

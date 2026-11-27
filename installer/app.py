@@ -17,7 +17,7 @@ from typing import Iterable, Sequence
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import apt as aptmod
 from . import disks, files as filesmod, hardware, packages as pkgmod
@@ -916,7 +916,7 @@ class JinnInstaller(Gtk.Application):
     def __init__(self, *, dry_run: bool = False) -> None:
         super().__init__(
             application_id="org.jinnos.Installer",
-            flags=Gtk.ApplicationFlags.FLAGS_NONE,
+            flags=Gio.ApplicationFlags.FLAGS_NONE,
         )
         self.dry_run = dry_run
         self.manifests = pkgmod.load_manifests()

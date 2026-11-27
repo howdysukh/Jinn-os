@@ -1,8 +1,10 @@
-"""Install user-level Jinn OS files, launchers, services, and components.
+"""Install Jinn OS user files, launchers, services, and the login session.
 
-Nothing here writes to ``/etc`` or another user's home. All user files live
-under ``$HOME/.config``, ``$HOME/.local``, and ``$HOME/.cache``. The recorded
-hash manifest lets the updater recognize files the user has edited.
+User files live under ``$HOME/.config``, ``$HOME/.local``, and ``$HOME/.cache``.
+Two small system files are added for the display manager: a session script and
+``/usr/share/xsessions/jinn.desktop``. Both are marked as Jinn-managed and are
+never installed over a file that is not ours. The hash manifest lets the
+updater recognize user-edited files.
 """
 
 from __future__ import annotations
@@ -101,11 +103,88 @@ Categories=Network;WebBrowser;
 StartupNotify=true
 """
 
+JINN_SESSION_SCRIPT = """#!/bin/sh
+# Managed by Jinn OS. Starts the logged-in user's Jinn desktop.
+if [ ! -r "$HOME/.xinitrc" ]; then
+  echo "Jinn OS: $HOME/.xinitrc is missing. Run the Jinn installer as this user." >&2
+  exit 1
+fi
+exec /bin/sh "$HOME/.xinitrc"
+"""
+
+JINN_SESSION_DESKTOP = """[Desktop Entry]
+# Managed by Jinn OS
+Type=Application
+Version=1.0
+Name=Jinn OS
+Comment=Jinn desktop for Debian 13
+Exec=/usr/local/bin/jinn-session
+TryExec=/usr/local/bin/jinn-session
+DesktopNames=i3
+"""
+
 
 def _emit(message: str, log_fn: LogFn | None) -> None:
     log(message)
     if log_fn:
         log_fn(message)
+
+
+def _privileged_prefix() -> list[str]:
+    return [] if os.geteuid() == 0 else ["sudo", "-n"]
+
+
+def _install_system_file(
+    destination: Path, content: str, mode: int, log_fn: LogFn | None
+) -> None:
+    """Install one Jinn-managed system file without overwriting foreign files."""
+    marker = "# Managed by Jinn OS"
+    if destination.is_file():
+        try:
+            current = destination.read_text(encoding="utf-8")
+        except OSError as exc:
+            _emit(f"SKIP: cannot read {destination}: {exc}", log_fn)
+            return
+        if marker not in current:
+            _emit(f"SKIP: {destination} is not managed by Jinn OS", log_fn)
+            return
+        if current == content:
+            _emit(f"Unchanged: {destination}", log_fn)
+            return
+
+    temporary = Path("/tmp") / f"jinn-system-{destination.name}-{os.getpid()}.tmp"
+    temporary.write_text(content, encoding="utf-8")
+    os.chmod(temporary, mode)
+    argv = [
+        *_privileged_prefix(),
+        "install",
+        "-D",
+        "-m",
+        f"{mode:o}",
+        str(temporary),
+        str(destination),
+    ]
+    try:
+        result = run(argv, check=False, timeout=30)
+        if result.returncode != 0:
+            _emit(f"SKIP: could not install {destination}: sudo was unavailable", log_fn)
+        else:
+            _emit(f"Installed {destination}", log_fn)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def install_session_files(*, dry_run: bool = False, log_fn: LogFn | None = None) -> None:
+    """Register the Jinn desktop with the display manager."""
+    targets = (
+        (Path("/usr/local/bin/jinn-session"), JINN_SESSION_SCRIPT, 0o755),
+        (Path("/usr/share/xsessions/jinn.desktop"), JINN_SESSION_DESKTOP, 0o644),
+    )
+    for destination, content, mode in targets:
+        if dry_run:
+            _emit(f"DRY RUN: would install session file {destination}", log_fn)
+            continue
+        _install_system_file(destination, content, mode, log_fn)
 
 
 def _write_script(name: str, content: str, dry_run: bool, log_fn: LogFn | None) -> Path:
@@ -408,5 +487,6 @@ def install_user_files(
                 _copy_component(source, destination, dry_run, log_fn)
                 managed.append(destination)
 
+    install_session_files(dry_run=dry_run, log_fn=log_fn)
     _record_manifest(managed, dry_run, log_fn)
     _enable_user_units(dry_run, log_fn)

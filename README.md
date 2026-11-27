@@ -140,6 +140,10 @@ Important: this sets up the Debian session you are running. It does not install 
 
 ## After install
 
+At the login screen, choose **Jinn OS** from the session menu. Then log in.
+
+If you log in with the default desktop, it will look like normal Debian. That is not Jinn.
+
 Useful commands:
 
 ```bash

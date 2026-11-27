@@ -61,6 +61,19 @@ for marker in root.path updater.yml current-theme; do
   fi
 done
 
+for system_file in /usr/local/bin/jinn-session /usr/share/xsessions/jinn.desktop; do
+  if [[ -f "$system_file" ]] && grep -q 'Managed by Jinn OS' "$system_file" 2>/dev/null; then
+    if (( EUID == 0 )); then
+      rm -f -- "$system_file"
+      log "Removed session file $system_file"
+    elif sudo -n rm -f -- "$system_file" 2>/dev/null; then
+      log "Removed session file $system_file"
+    else
+      log "Could not remove $system_file without sudo"
+    fi
+  fi
+done
+
 if command -v systemctl >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
   systemctl --user daemon-reload || log "Could not reload user systemd units."
 fi

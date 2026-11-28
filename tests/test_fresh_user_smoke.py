@@ -132,7 +132,9 @@ def main() -> int:
         check(marker == "__none__\n", "fresh user has a reversible no-session marker")
 
         i3_config = (home / ".config/i3/config").read_text(encoding="utf-8")
-        check("polybar desktop" in i3_config, "rendered i3 config starts Polybar")
+        check("desktop-polybar desktop" in i3_config, "rendered i3 config starts portable Polybar")
+        check("desktop-fix-input" in i3_config, "rendered i3 config resets keyboard input")
+        check("output eDP-1" not in i3_config, "rendered i3 config has no laptop-only monitor")
         check('input "type:touchpad"' not in i3_config, "no Sway-only i3 syntax")
         check("__BG__" not in i3_config, "i3 theme placeholders were expanded")
         if shutil.which("i3"):

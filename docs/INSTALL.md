@@ -68,6 +68,12 @@ their own autologin session). Distro session entries are moved to
 already-installed machine, `./scripts/repair.sh` applies just this part plus a
 fresh copy of the bundled dotfiles. XFCE packages are not installed by Jinn.
 
+The desktop layer is display-agnostic: Polybar starts on every connected output
+detected by `xrandr`, so laptops, desktops and VMs all get the top bar. If a
+host/VM handoff leaves typing stuck, press `Alt + Shift + i` to release stuck
+modifiers and restore focus. That reset re-applies Debian's own XKB layout; it
+does not force a country or layout on the user.
+
 The install also installs a NetworkManager drop-in so Wi-Fi is managed by
 NetworkManager. If Debian's `/etc/network/interfaces` still lists the wireless
 interface, run `sudo ./scripts/fix-wifi.sh` once from the repo; it backs up the

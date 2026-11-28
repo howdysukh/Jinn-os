@@ -45,7 +45,8 @@ done < <(
 note "checking installer mock tests"
 for test_file in test_cleanup_mock.py test_session_mock.py test_i3_render_mock.py \
                  test_cursor_mock.py test_manifest_mock.py test_dry_run_mock.py \
-                 test_fresh_user_smoke.py test_gui_nav.py test_gestures_mock.py; do
+                 test_fresh_user_smoke.py test_gui_nav.py test_gestures_mock.py \
+                  test_updater_mock.py; do
     python3 "$ROOT/tests/$test_file" || bad "$test_file"
 done
 
@@ -206,6 +207,81 @@ then
 fi
 if ! grep -q 'subtitle.set_halign(Gtk.Align.CENTER)' "$ROOT/installer/app.py"; then
     bad "install screen subtitle is not horizontally centred"
+fi
+if ! grep -q 'question.set_halign(Gtk.Align.CENTER)' "$ROOT/installer/app.py" \
+        || ! grep -q 'body.set_halign(Gtk.Align.CENTER)' "$ROOT/installer/app.py"; then
+    bad "welcome page text is not horizontally centred"
+fi
+
+note "checking universal desktop startup"
+if grep -Rq 'monitor = eDP-1' "$ROOT/dotfiles/.config/polybar/config.ini" \
+        "$ROOT/dotfiles/.local/share/desktop-themes/templates/polybar.tmpl"; then
+    bad "Polybar is still pinned to a laptop monitor"
+fi
+if ! grep -q 'monitor = ${env:MONITOR:}' "$ROOT/dotfiles/.config/polybar/config.ini" \
+        || ! grep -q 'monitor = ${env:MONITOR:}' \
+            "$ROOT/dotfiles/.local/share/desktop-themes/templates/polybar.tmpl"; then
+    bad "Polybar config does not read the detected monitor"
+fi
+if grep -q 'output eDP-1' "$ROOT/dotfiles/.config/i3/config.tmpl"; then
+    bad "i3 config still pins workspaces to a laptop monitor"
+fi
+if [[ ! -x "$ROOT/dotfiles/.local/bin/desktop-polybar" ]] \
+        || ! grep -q 'xrandr --query' "$ROOT/dotfiles/.local/bin/desktop-polybar"; then
+    bad "portable Polybar launcher is missing"
+fi
+if ! grep -q 'desktop-polybar desktop' "$ROOT/dotfiles/.config/i3/config.tmpl"; then
+    bad "i3 does not start the portable Polybar launcher"
+fi
+if [[ ! -x "$ROOT/dotfiles/.local/bin/desktop-fix-input" ]]; then
+    bad "keyboard recovery helper is missing"
+fi
+if ! grep -Fq 'setxkbmap "${args[@]}"' "$ROOT/dotfiles/.local/bin/desktop-fix-input"; then
+    bad "keyboard recovery does not reapply the system layout"
+fi
+if grep -q 'layout="us"' "$ROOT/dotfiles/.local/bin/desktop-fix-input"; then
+    bad "keyboard recovery forces a US layout"
+fi
+if ! grep -q '^keyboard_layout =[[:space:]]*$' \
+        "$ROOT/dotfiles/.config/desktop/settings.conf"; then
+    bad "keyboard layout override is not blank by default"
+fi
+if ! grep -q 'desktop-fix-input' "$ROOT/dotfiles/.config/i3/config.tmpl"; then
+    bad "i3 does not run or expose the keyboard recovery helper"
+fi
+
+note "checking release updater packaging"
+package_dir="$(mktemp -d)"
+if ! python3 "$ROOT/tools/package_update.py" "$package_dir" >/dev/null 2>&1; then
+    bad "release payload could not be built"
+else
+    if ! python3 - "$package_dir" <<'PY'
+import sys, tarfile
+from pathlib import Path
+archive = Path(sys.argv[1]) / "jinn-os.tar.gz"
+required = {
+    ".local/bin/desktop-polybar",
+    ".local/bin/desktop-fix-input",
+    ".config/i3/config.tmpl",
+    ".config/polybar/config.ini",
+    ".local/share/jinn-os/updater/cli.py",
+    ".local/share/jinn-os/installer/__init__.py",
+}
+with tarfile.open(archive, "r:gz") as bundle:
+    members = {member.name: member for member in bundle.getmembers()}
+    assert required <= set(members), sorted(required - set(members))
+    assert not any(member.issym() or member.islnk() for member in members.values())
+    assert not any(Path(name).is_absolute() or ".." in Path(name).parts for name in members)
+    assert members[".local/bin/desktop-polybar"].mode & 0o111
+    assert members[".local/bin/desktop-fix-input"].mode & 0o111
+PY
+    then
+        bad "release payload is missing portable desktop or updater files"
+    fi
+fi
+rm -rf -- "$package_dir"
+if ! grep -q '.local/share/jinn-os' "$ROOT/installer/files.py"; then
+    bad "jinn-update launcher cannot use the self-contained updater bundle"
 fi
 
 note "checking documentation links"

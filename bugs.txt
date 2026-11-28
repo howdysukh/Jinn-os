@@ -762,6 +762,64 @@ Fix
     labels/spirit explicitly. verify.sh checks all of this.
 
 ---------------------------------------------------------------------------
+BUG-040 - Desktop desktop was not portable to VMs/desktops; typing could stick
+Status:   Fixed in repo
+Severity: High
+
+Symptoms
+  - On a Debian VM the top bar with icons did not appear.
+  - i3 shortcuts such as Mod+Enter and Mod+D worked, but plain typing did not
+    reach the focused app.
+  - The first installer page text was not horizontally centred.
+
+Root cause
+  - Polybar's config and i3's workspace pins hard-coded `eDP-1`, a laptop
+    display name. VMs use Virtual-1/VGA-1/HDMI-1, so Polybar never mapped a bar.
+  - No X11 input reset ran at login. A VM/host handoff can leave Alt/Super/Ctrl
+    logically pressed or an XKB state stale while i3 still sees global keys.
+
+Fix
+  - Added desktop-polybar: detects every connected xrandr output, sets MONITOR
+    per bar and starts them all; JINN_MONITOR can force one output.
+  - Polybar config and theme template now use `${env:MONITOR:}` instead of
+    eDP-1. Removed all hard-coded `workspace ... output eDP-1` lines.
+  - Added desktop-fix-input: releases stuck modifiers, reapplies the system's
+    own XKB layout (blank settings.conf override means no forced country), and
+    returns focus to a real i3 window. Bound to Mod+Shift+i and run at startup.
+  - Centred the welcome title/question/body explicitly.
+  - scripts/repair.sh now starts the portable launcher and resets input too.
+  - verify.sh checks for no eDP-1 pins, no forced US layout and centred text.
+
+---------------------------------------------------------------------------
+BUG-041 - GitHub release updates could not deliver the dotfile fixes
+Status:   Fixed in repo
+Severity: High
+
+Symptoms
+  - The updater allowlist only covered jinn-* launchers and a few state files,
+    so changed dotfiles, themes, the i3 template and new desktop helpers would
+    never reach an already-installed machine.
+  - Executable bits were lost when copying payload files, so a new helper such
+    as desktop-polybar would be installed non-executable.
+  - ~/.config/i3/config is generated, so replacing the template alone would
+    not change the live config.
+  - `jinn-update` depended on the repo checkout, leaving no way to update the
+    updater itself from a release.
+
+Fix
+  - Expanded updater ALLOWED_PREFIXES to all Jinn-owned dotfiles, scripts and
+    theme data. Sensitive paths such as ~/.ssh are still excluded.
+  - Tar/zip extraction and _copy_atomic now preserve executable modes.
+  - Added a post-apply refresh: desktop-theme startup, i3 reload, Polybar
+    restart/launch and desktop-fix-input.
+  - Added a self-contained updater bundle under ~/.local/share/jinn-os and made
+    jinn-update prefer it. The release payload includes that bundle, so the
+    updater can update itself (older installs need one bootstrap run first).
+  - Added tools/package_update.py to build jinn-os.tar.gz / jinn-os.zip with
+    home-relative paths, normalised modes and no symlinks.
+  - Version tags with or without a leading `v` now compare equal.
+
+---------------------------------------------------------------------------
 Current state
 ---------------------------------------------------------------------------
 No known open bugs. Every actionable entry above is fixed in the working tree;
@@ -775,6 +833,10 @@ Verification performed in this audit:
   - Root/live invocation resolves a target user instead of aborting.
   - GUI installs normally with no dry-run banner; install/done screens centre
     their status text.
+  - Desktop startup is portable across laptop, desktop and VM displays, and
+    keyboard input can be reset without forcing a layout.
+  - Release payload packaging and offline updater tests pass; updates preserve
+    executable modes and refresh generated i3/Polybar state.
   - Fresh-user CLI simulation passes end to end, including uninstall reversal.
   - GUI page smoke test builds and validates all pages; Firefox/PCManFM are
     defaults; cleanup and firmware stay opt-in; no GTK critical warnings.

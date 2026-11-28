@@ -35,17 +35,30 @@ from .tokens import HOME_TOKEN, render_text, rewrite_tree
 LogFn = Callable[[str], None]
 
 JINN_UPDATE_LAUNCHER = """#!/usr/bin/env python3
-\"\"\"Launcher for the Jinn OS updater.\"\"\"
+\"\"\"Launcher for the Jinn OS updater.
+
+Prefer the self-contained updater bundle under ~/.local/share/jinn-os so a
+release can refresh the updater itself. JINN_ROOT still forces a repo checkout.
+\"\"\"
 import os
 import sys
 from pathlib import Path
 
+bundle = Path.home() / ".local" / "share" / "jinn-os"
 config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "jinn-os" / "root.path"
-root = os.environ.get("JINN_ROOT")
-if not root and config.is_file():
-    root = config.read_text(encoding="utf-8").strip()
-if not root:
+repo = os.environ.get("JINN_ROOT")
+if not repo and config.is_file():
+    repo = config.read_text(encoding="utf-8").strip()
+
+if repo and (Path(repo) / "updater" / "cli.py").is_file():
+    root = repo
+elif (bundle / "updater" / "cli.py").is_file():
+    root = str(bundle)
+elif repo:
+    root = repo
+else:
     root = str(Path(__file__).resolve().parent.parent)
+
 sys.path.insert(0, root)
 from updater.cli import main
 
@@ -675,6 +688,43 @@ def _install_desktop_file(
     return destination
 
 
+def _install_updater_bundle(
+    *, dry_run: bool, log_fn: LogFn | None
+) -> list[Path]:
+    """Copy updater code into ~/.local/share/jinn-os.
+
+    This makes `jinn update` independent of the checkout it was installed from
+    and lets a release update the updater itself.
+    """
+    from .paths import data_dir
+
+    root = repo_root()
+    bundle = data_dir()
+    sources: list[Path] = []
+    for package in ("installer", "updater"):
+        sources.extend(sorted((root / package).rglob("*.py")))
+    config_source = root / "updater" / "config.yml"
+    if config_source.is_file():
+        sources.append(config_source)
+
+    managed: list[Path] = []
+    for source in sources:
+        if "__pycache__" in source.parts or not source.is_file():
+            continue
+        destination = bundle / source.relative_to(root)
+        if dry_run:
+            _emit(f"DRY RUN: would install updater bundle {destination}", log_fn)
+        else:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(
+                destination,
+                render_text(source.read_text(encoding="utf-8"), destination),
+                mode=0o644,
+            )
+        managed.append(destination)
+    return managed
+
+
 def _record_manifest(paths: Iterable[Path], dry_run: bool, log_fn: LogFn | None) -> Path:
     """Record hashes of installer-managed files for the updater."""
     manifest = state_dir() / "installed-files.sha256"
@@ -770,6 +820,7 @@ def _install_user_files(
     managed: list[Path] = []
 
     managed.extend(install_dotfiles(dry_run=dry_run, log_fn=log_fn))
+    managed.extend(_install_updater_bundle(dry_run=dry_run, log_fn=log_fn))
     install_cursor_theme(dry_run=dry_run, log_fn=log_fn)
     managed.append(home() / ".local" / "share" / "icons" / "macOS")
     managed.append(home() / ".icons" / "macOS")

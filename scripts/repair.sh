@@ -105,9 +105,11 @@ if as_target i3-msg -t get_version >/dev/null 2>&1; then
   # i3 `exec` lines only run on a cold start, so start the bar here when the
   # session was restarted in place.
   if command -v polybar >/dev/null 2>&1 && ! as_target pgrep -x polybar >/dev/null 2>&1; then
-    as_target setsid polybar desktop >/dev/null 2>&1 < /dev/null &
-    log "Started Polybar."
+    as_target setsid desktop-polybar desktop >/dev/null 2>&1 < /dev/null &
+    log "Started Polybar on the connected monitor."
   fi
+  as_target desktop-fix-input >/dev/null 2>&1 || true
+  log "Reset keyboard layout and freed any stuck modifiers."
 fi
 
 if (( root_system )); then

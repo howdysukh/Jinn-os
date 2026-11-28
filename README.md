@@ -177,6 +177,11 @@ At the login screen, **Jinn OS** is the only session offered. Just log in.
 If the greeter still offers other sessions, run `./scripts/repair.sh` with sudo
 cached (`sudo -v` first), then log out and back in.
 
+The top bar detects the connected display automatically on laptops, desktops
+and VMs — no `eDP-1` assumption. If typing ever stops after a host/VM handoff,
+press `Alt + Shift + i` to release stuck modifiers and return focus to the real
+window. Your existing Debian keyboard layout is preserved.
+
 Useful commands:
 
 ```bash
@@ -207,8 +212,13 @@ Jinn uses **GitHub Releases** only.
 jinn update
 ```
 
-It will not delete packages you installed yourself.  
-It will not overwrite files you edited without asking.
+It refreshes the bundled dotfiles, scripts and updater, then re-renders the bar
+and i3 config automatically. It will not delete packages you installed yourself.
+It will not overwrite files you edited without asking — those are backed up and
+left alone.
+
+Installs made before 0.2.0 need `jinn update` twice for this release: the first
+run upgrades the updater itself, the second applies the desktop fixes.
 
 ---
 

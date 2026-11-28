@@ -81,7 +81,7 @@ All links resolve inside the repo (zero broken links).
 
 ## Size and branding
 
-- 139 regular files, 34 symlinks, 38 directories, excluding ignored
+- 141 regular files, 34 symlinks, 38 directories, excluding ignored
   `__pycache__` directories (plus the bundled cursor archive in `assets/`).
 - About 35.6 MB on disk (~33.9 MiB); wallpapers are stored uncompressed in
   their original formats.

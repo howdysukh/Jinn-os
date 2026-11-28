@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Start Polybar on every connected monitor.
+#
+# Polybar's config reads ${env:MONITOR:}; a VM may call its output Virtual-1,
+# VGA-1 or HDMI-1 instead of a laptop's eDP-1. JINN_MONITOR can force one.
+set -u
+
+export PATH="$HOME/.local/bin:$PATH"
+
+bar="${1:-desktop}"
+[[ $# -gt 0 ]] && shift
+
+monitors=()
+forced="${JINN_MONITOR:-${MONITOR:-}}"
+if [[ -n "$forced" ]]; then
+    monitors+=("$forced")
+elif command -v xrandr >/dev/null 2>&1; then
+    while IFS= read -r output; do
+        [[ -n "$output" ]] && monitors+=("$output")
+    done < <(xrandr --query 2>/dev/null | awk '/ connected/ { print $1 }')
+fi
+
+if (( ${#monitors[@]} == 0 )); then
+    exec polybar "$bar" "$@"
+fi
+
+pids=()
+for output in "${monitors[@]}"; do
+    MONITOR="$output" polybar "$bar" "$@" &
+    pids+=("$!")
+done
+
+cleanup() {
+    trap - EXIT INT TERM
+    kill "${pids[@]}" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+wait

@@ -48,7 +48,7 @@ def main() -> int:
         )
         jinn_config = home / ".config" / "i3"
         jinn_config.mkdir(parents=True)
-        (jinn_config / "config").write_text("exec polybar desktop\n", encoding="utf-8")
+        (jinn_config / "config").write_text("exec desktop-polybar desktop\n", encoding="utf-8")
 
         calls: list[list[str]] = []
 
@@ -91,7 +91,7 @@ def main() -> int:
         assert not thunar.exists(), "Thunar config was not removed"
         assert not foreign_entry.exists(), "foreign autostart was not removed"
         assert own_entry.exists(), "Jinn autostart was removed"
-        assert (jinn_config / "config").read_text().startswith("exec polybar")
+        assert (jinn_config / "config").read_text().startswith("exec desktop-polybar")
 
         backups = list((home / ".local" / "state" / "jinn-os" / "backups").rglob("*"))
         assert any(path.name == "xfconf" for path in backups), "no config backup"

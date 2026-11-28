@@ -9,4 +9,4 @@ argv list with shell=False. User-provided package names are validated as
 Debian package data only and are never interpreted as shell commands.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

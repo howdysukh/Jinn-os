@@ -105,12 +105,8 @@ set $ws7 "7"
 set $ws8 "8"
 set $ws9 "9"
 
-# Keep the four suit workspaces present (and on the laptop display) so the bar
-# always shows ♠ ♥ ♣ ♦, even when they are empty.
-workspace $ws1 output eDP-1
-workspace $ws2 output eDP-1
-workspace $ws3 output eDP-1
-workspace $ws4 output eDP-1
+# The four suit buttons are drawn by Polybar; no monitor is hard-coded here so
+# the same config works on laptops, VMs and external displays.
 
 bindsym $mod+1 workspace $ws1
 bindsym $mod+2 workspace $ws2
@@ -155,6 +151,7 @@ bindsym $mod+m exec --no-startup-id desktop-windowctl max
 bindsym $mod+Shift+m exec --no-startup-id desktop-windowctl min
 bindsym $mod+n exec --no-startup-id desktop-windowctl restore
 bindsym $mod+Shift+e exec "i3-nagbar -t warning -m 'Exit this i3 session?' -B 'Yes, exit' 'i3-msg exit'"
+bindsym $mod+Shift+i exec --no-startup-id desktop-fix-input
 
 # ---- Floating windows ----------------------------------------------------
 for_window [class="rofi|Rofi|dunst|Dunst"] floating enable
@@ -163,8 +160,9 @@ for_window [class="Nm-applet|nm-applet"] floating enable
 for_window [class="Desktop-shell-ui" title="Power"] floating enable, border none, resize set 360 290, move position center
 
 # ---- Startup (exec = only on i3 start, not on reload) -------------------
+exec --no-startup-id desktop-fix-input
 exec --no-startup-id desktop-theme startup
-exec --no-startup-id polybar desktop
+exec --no-startup-id desktop-polybar desktop
 exec --no-startup-id picom --config {{JINN_HOME}}/.config/picom/picom.conf -b
 exec --no-startup-id dunst
 exec_always --no-startup-id desktop-controls-daemon --daemon

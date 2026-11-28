@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import zipfile
@@ -39,13 +40,30 @@ except ImportError:  # direct `python3 updater/cli.py` invocation
     from config import ConfigError, ensure_user_config, load_config
 
 ALLOWED_PREFIXES = (
+    # Jinn state and units.
     ".config/jinn-os/",
     ".config/systemd/user/jinn-",
-    ".local/bin/jinn",
-    ".local/bin/jinn-",
+    ".config/systemd/user/shell-ui.service",
     ".local/share/jinn-os/",
+    # Bundled shell scripts and every dotfile the rice owns.
+    ".local/bin/",
+    ".config/i3/",
+    ".config/polybar/",
+    ".config/rofi/",
+    ".config/kitty/",
+    ".config/dunst/",
+    ".config/picom/",
+    ".config/gtk-3.0/",
+    ".config/gtk-4.0/",
+    ".config/desktop/",
+    ".config/fastfetch/",
+    ".local/share/desktop-themes/",
+    ".local/share/desktop-gestures/",
     ".local/share/applications/jinn-",
     ".local/share/applications/chromium.desktop",
+    ".Xresources",
+    ".xinitrc",
+    "ascii.txt",
 )
 VERSION_FILE_NAME = "version"
 HASH_FILE_NAME = "installed-files.sha256"
@@ -58,6 +76,12 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _version_key(value: str) -> str:
+    """Compare tags like v0.2.0 and 0.2.0 as the same version."""
+    stripped = value.strip()
+    return stripped.lstrip("vV") or stripped
 
 
 def _current_version() -> str:
@@ -104,6 +128,7 @@ def _extract_archive(archive: Path, target: Path) -> list[Path]:
                     continue
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(source.read())
+                destination.chmod(member.mode & 0o777 or 0o644)
                 extracted.append(destination)
     elif archive.name.endswith(".zip"):
         with zipfile.ZipFile(archive) as bundle:
@@ -115,6 +140,7 @@ def _extract_archive(archive: Path, target: Path) -> list[Path]:
                     raise github.ReleaseError(f"Unsafe archive member: {member.filename}")
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(bundle.read(member))
+                destination.chmod(((member.external_attr >> 16) & 0o777) or 0o644)
                 extracted.append(destination)
     else:
         raise github.ReleaseError(f"Unsupported archive type: {archive.name}")
@@ -158,12 +184,11 @@ def _copy_atomic(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(destination.name + ".jinn-update.tmp")
     temporary.write_bytes(_render_payload(source, destination))
-    os.chmod(temporary, 0o755 if destination.name.startswith("jinn") else 0o644)
+    os.chmod(temporary, (source.stat().st_mode & 0o777) or 0o644)
     os.replace(temporary, destination)
 
 
 def _apply_actions(actions: list[tuple[str, str, Path, Path | None]]) -> None:
-    stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
     for kind, relative, source, _ in actions:
         if kind not in ("new", "update"):
             continue
@@ -174,6 +199,69 @@ def _apply_actions(actions: list[tuple[str, str, Path, Path | None]]) -> None:
     for kind, relative, _, backup in actions:
         if kind == "user-owned" and backup is not None:
             log(f"UPDATER preserved user file: {relative} (backup: {backup})")
+
+
+def _run_quiet(argv: list[str], *, timeout: int = 30) -> None:
+    """Best-effort desktop refresh; never fail an update when no X session."""
+    try:
+        subprocess.run(
+            argv,
+            check=False,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=os.environ.copy(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _process_running(name: str) -> bool:
+    try:
+        return subprocess.run(
+            ["pgrep", "-x", name],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _refresh_desktop() -> None:
+    """Render the generated i3 config and reload the live rice after an update."""
+    bin_dir = home() / ".local" / "bin"
+
+    # ~/.config/i3/config is generated. Re-running startup renders it from the
+    # updated template and current theme instead of shipping a themed copy.
+    theme = bin_dir / "desktop-theme"
+    if theme.is_file() and os.access(theme, os.X_OK):
+        _run_quiet([str(theme), "startup"])
+
+    if shutil.which("i3-msg"):
+        _run_quiet(["i3-msg", "reload"])
+
+    launcher = bin_dir / "desktop-polybar"
+    if launcher.is_file() and os.access(launcher, os.X_OK) and not _process_running("polybar"):
+        try:
+            subprocess.Popen(
+                [str(launcher), "desktop"],
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=os.environ.copy(),
+            )
+        except OSError:
+            pass
+    elif shutil.which("polybar-msg"):
+        _run_quiet(["polybar-msg", "cmd", "restart"])
+
+    fix_input = bin_dir / "desktop-fix-input"
+    if fix_input.is_file() and os.access(fix_input, os.X_OK):
+        _run_quiet([str(fix_input)])
 
 
 def run_update(args: argparse.Namespace) -> int:
@@ -200,7 +288,7 @@ def run_update(args: argparse.Namespace) -> int:
     print(f"Available release: {release.tag_name} ({release.name})")
     if args.check:
         return 0
-    if release.tag_name == current and not args.force:
+    if _version_key(release.tag_name) == _version_key(current) and not args.force:
         print("Already up to date.")
         return 0
 
@@ -269,9 +357,10 @@ def run_update(args: argparse.Namespace) -> int:
             return 0
 
     _apply_actions(actions)
+    _refresh_desktop()
     _save_mapping(HASH_FILE_NAME, new_recorded)
     _save_mapping(USER_OWNED_FILE_NAME, {name: "1" for name in sorted(user_owned)})
-    atomic_write(state_dir() / VERSION_FILE_NAME, release.tag_name + "\n")
+    atomic_write(state_dir() / VERSION_FILE_NAME, _version_key(release.tag_name) + "\n")
     print(f"Updated to {release.tag_name}.")
     log(f"Updater finished at {release.tag_name}")
     return 0

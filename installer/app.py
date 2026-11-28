@@ -158,6 +158,8 @@ class WelcomePage(Page):
             wrap=True,
         )
         question.set_justify(Gtk.Justification.CENTER)
+        question.set_halign(Gtk.Align.CENTER)
+        question.set_xalign(0.5)
         question.set_max_width_chars(46)
 
         body = _label(
@@ -166,6 +168,8 @@ class WelcomePage(Page):
             wrap=True,
         )
         body.set_justify(Gtk.Justification.CENTER)
+        body.set_halign(Gtk.Align.CENTER)
+        body.set_xalign(0.5)
         body.set_max_width_chars(52)
 
         self.spirit = SpiritAnimation()
@@ -230,6 +234,8 @@ class HardwarePage(Page):
 
         self.status = _label("Getting ready to look at your hardware…", wrap=True)
         self.status.set_justify(Gtk.Justification.CENTER)
+        self.status.set_halign(Gtk.Align.CENTER)
+        self.status.set_xalign(0.5)
 
         self.spinner = Gtk.Spinner()
         self.spinner.set_size_request(56, 56)
@@ -252,6 +258,8 @@ class HardwarePage(Page):
 
         self.tags_label = _label("", wrap=True)
         self.tags_label.set_justify(Gtk.Justification.CENTER)
+        self.tags_label.set_halign(Gtk.Align.CENTER)
+        self.tags_label.set_xalign(0.5)
 
         root.pack_start(title, False, False, 0)
         root.pack_start(self.spinner, False, False, 6)

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Recover keyboard input after a VM/host handoff or stuck modifier.
+#
+# i3 global shortcuts keep working when a modifier is logically held down, but
+# plain keys never reach the focused app. This helper releases those modifiers,
+# reapplies the system's own XKB layout and returns focus to a real window.
+# It never forces a country/layout on the user.
+set -u
+
+export PATH="$HOME/.local/bin:$PATH"
+
+# A host/VM switch can leave Alt, Super, Ctrl or Shift logically pressed.
+if command -v xdotool >/dev/null 2>&1; then
+    for key in Alt_L Alt_R Super_L Super_R Control_L Control_R Shift_L Shift_R \
+               ISO_Level3_Shift Mode_switch; do
+        xdotool keyup "$key" >/dev/null 2>&1 || true
+    done
+fi
+
+settings="$HOME/.config/desktop/settings.conf"
+override_layout=""
+override_variant=""
+if [[ -r "$settings" ]]; then
+    override_layout="$(sed -n 's/^[[:space:]]*keyboard_layout[[:space:]]*=[[:space:]]*//p' "$settings" | tail -n 1)"
+    override_variant="$(sed -n 's/^[[:space:]]*keyboard_variant[[:space:]]*=[[:space:]]*//p' "$settings" | tail -n 1)"
+fi
+
+if command -v setxkbmap >/dev/null 2>&1; then
+    query="$(setxkbmap -query 2>/dev/null || true)"
+    layout="$(awk '$1 == "layout:" { print $2; exit }' <<<"$query")"
+    variant="$(awk '$1 == "variant:" { $1 = ""; sub(/^ /, ""); print; exit }' <<<"$query")"
+    options="$(awk '$1 == "options:" { $1 = ""; sub(/^ /, ""); print; exit }' <<<"$query")"
+
+    [[ -n "$override_layout" ]] && layout="$override_layout"
+    [[ -n "$override_variant" ]] && variant="$override_variant"
+
+    if [[ -z "$layout" ]] && command -v localectl >/dev/null 2>&1; then
+        layout="$(localectl status 2>/dev/null | sed -n 's/^[[:space:]]*X11 Layout:[[:space:]]*//p')"
+    fi
+
+    if [[ -n "$layout" ]]; then
+        args=(-layout "$layout")
+        [[ -n "$variant" ]] && args+=(-variant "$variant")
+        [[ -n "$options" ]] && args+=(-option "$options")
+        setxkbmap "${args[@]}" >/dev/null 2>&1 || true
+    fi
+fi
+
+# Hidden override-redirect helpers must not own the keyboard.
+if command -v i3-msg >/dev/null 2>&1; then
+    i3-msg 'workspace current; focus child' >/dev/null 2>&1 || true
+fi
+
+exit 0

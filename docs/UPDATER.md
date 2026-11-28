@@ -15,7 +15,7 @@ terminal install with no user bus available yet.
 ## Rules
 
 1. **Never remove user packages.** Packages installed independently by the user are untouched.
-2. **Never overwrite user edits silently.** If a managed file differs from the packaged version, the updater writes a `.bak` copy and asks how to proceed.
+2. **Never overwrite user edits silently.** If a managed file differs from the recorded hash, the updater backs it up and marks it user-owned instead of replacing it.
 3. **Never execute downloaded content as shell input.** Release assets are verified, extracted and copied as data.
 4. **No dev channel by default.** The default channel is `stable`.
 
@@ -37,20 +37,50 @@ Updater state lives in `~/.config/jinn-os/` (`root.path`, `updater.yml`,
 after the first update check. `installed-files.sha256` maps Jinn-managed files
 to their hashes.
 
----
+Since 0.2.0 the updater code is also copied to:
 
-## Release assets
-
-A release should include a manifest similar to:
-
-```yaml
-version: 1.0.0
-checksums:
-  dotfiles.tar.gz: sha256:...
-  themes.tar.gz: sha256:...
+```text
+~/.local/share/jinn-os/
+├── installer/
+└── updater/
 ```
 
-The updater verifies checksums before applying an update.
+`jinn-update` prefers this bundle over the repo checkout, so a release can
+refresh the updater itself. `JINN_ROOT` still forces a particular checkout.
+
+---
+
+## Publishing a release
+
+Build the payload from the repo:
+
+```bash
+python3 tools/package_update.py
+```
+
+Attach these two files to a GitHub Release tagged `0.2.0` (or newer):
+
+```text
+dist/jinn-os.tar.gz
+dist/jinn-os.zip
+```
+
+The archives contain home-relative paths only, preserve executable modes and
+contain no symlinks. GitHub's asset digest is verified before install.
+
+After applying files, the updater re-renders `~/.config/i3/config` from the new
+template and current theme, reloads i3, restarts Polybar on the connected
+monitor(s) and runs `desktop-fix-input`. No apt command is run.
+
+### One-time bootstrap for older installs
+
+Systems installed before 0.2.0 have an older `jinn-update` launcher. Run
+`jinn update` twice for this release:
+
+1. The first run refreshes the launcher and self-contained updater bundle.
+2. The second run applies the new dotfiles, bar and keyboard fixes.
+
+Fresh 0.2.0 installs need only one update.
 
 ---
 
@@ -58,8 +88,8 @@ The updater verifies checksums before applying an update.
 
 If the user edited a managed config file:
 
-- the new version is written alongside the old one as `file.jinn-new`,
-- the old file is preserved as `file.bak`,
-- the user chooses: keep mine, use new, or open a diff.
+- the edited file is left in place,
+- a timestamped backup is written under `~/.local/state/jinn-os/backups/`,
+- the path is recorded in `user-owned.txt` so future updates skip it.
 
 The default is always **keep mine**.

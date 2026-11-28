@@ -39,7 +39,8 @@ def main() -> int:
         changed = files.render_i3_config(log_fn=None)
         assert changed, "expected the default config to be replaced"
         rendered = (i3 / "config").read_text(encoding="utf-8")
-        assert "exec --no-startup-id polybar desktop" in rendered, rendered
+        assert "exec --no-startup-id desktop-polybar desktop" in rendered, rendered
+        assert "output eDP-1" not in rendered, rendered
         assert "client.focused          #7aa2f7 #1a1b26 #c0caf5" in rendered, rendered
         assert "__ACCENT__" not in rendered and "{{JINN_HOME}}" not in rendered, rendered
         print("[jinn-i3-render-test] PASS renders the riced config from the active theme")

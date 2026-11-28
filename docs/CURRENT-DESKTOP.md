@@ -11,12 +11,12 @@ non-root user.
 - **Dark mode** (`darkmode {on|off|toggle|status}`): switches GTK 3/4, GNOME-style apps and Chromium; the Start menu item toggles it instantly. `xfsettingsd` keeps XSettings live for the native settings app.
 - **Settings**: Start → Settings includes **Settings app**, which opens the generic `xfce4-settings-manager` (with `xfsettingsd`) for mouse, keyboard, display and appearance controls. Theme changes still flow through `desktop-theme`; Wi‑Fi stays with `nm-applet`.
 - **Cursor**: bundled macOS cursor theme from `ful1e5/apple_cursor`, set as the default for X11, GTK and GNOME-style apps
-- **Touchpad gestures**: configurable 3/4-finger swipes, pinch and hold actions via `libinput`; no longer listed in the menu. Edit `~/.config/desktop/gestures.conf` or run `gesture-settings` directly; the daemon reloads the file automatically.
+- **Touchpad gestures**: configurable 3/4-finger swipes, pinch and hold actions via `libinput`; no longer listed in the menu. The installer adds the desktop user to Debian's `input` group so `libinput` can actually read touchpad events (log out/in once after adding it). Edit `~/.config/desktop/gestures.conf` or run `gesture-settings` directly; the daemon reloads the file automatically.
 - **System widget**: a theme-aware CPU/RAM/disk monitor drawn on the desktop layer, below windows and above the wallpaper
 - **desktop-shell-ui**, one persistent GTK process owning the active-window hover controls, minimised-window dock, `Super+V` clipboard card, battery/Wi-Fi/volume/brightness/power hover cards, clock tooltip and centered power menu; managed by user systemd `shell-ui.service` with automatic restart, controlled by the `shellui` command; the Wi-Fi card is informational only, with `nm-applet` still owning the icon and click menu
 - **desktop-controls / desktop-controls-daemon**, instant socket client plus one resident GTK process with prebuilt volume/brightness popups; calendar/clipboard are created on first use
 - **Dunst** notifications, **Picom** compositor (fades + soft shadows, no blur), **Rofi** launcher
-- **Kitty** terminal with a frosted translucent background, a theme-coloured prompt and a compact `fastfetch` summary on startup; **PCManFM** file manager, **feh** wallpaper
+- **Kitty** terminal with a frosted translucent background, a themed powerline tab bar and a compact four-line `fastfetch` summary on startup; **PCManFM** file manager, **feh** wallpaper
 - **PipeWire + WirePlumber + pipewire-pulse** audio, ALSA utils for controls/testing
 - **xss-lock/i3lock** screen locking, **nm-applet** in the Polybar tray
 - Window controls call `desktop-windowctl`, which uses i3-native `floating` and `scratchpad` commands so tiling keeps working

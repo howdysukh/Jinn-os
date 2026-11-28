@@ -80,6 +80,17 @@ else
   fi
 fi
 
+# libinput debug-events can only read /dev/input as a member of the input
+# group on Debian. Without this, the gesture daemon silently sees no pad.
+if (( dry_run == 0 )) && getent group input >/dev/null 2>&1; then
+  if ! id -nG "$target_user" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+    log "Adding $target_user to the input group for touchpad gestures"
+    if ! "${sudo_cmd[@]}" usermod -aG input "$target_user"; then
+      log "Could not add $target_user to input; gestures may need a logout/login."
+    fi
+  fi
+fi
+
 if [[ -z "$mode" ]]; then
   tty_ready=0
   if exec 3<>/dev/tty 2>/dev/null; then

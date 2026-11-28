@@ -33,7 +33,8 @@ Nothing fancy. Just a clean desktop that works.
 - [i3 window manager](https://i3wm.org/)
 - [Polybar](https://github.com/polybar/polybar) with only what you need
 - [Rofi launcher](https://github.com/davatorium/rofi) and Start menu with a generic native Settings app
-- [Kitty terminal](https://github.com/kovidgoyal/kitty)
+- [Kitty terminal](https://github.com/kovidgoyal/kitty) with a themed powerline tab bar
+- Compact themed fastfetch summary on terminal startup
 - Dunst notifications
 - Picom for soft shadows
 - PCManFM file manager

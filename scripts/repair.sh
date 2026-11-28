@@ -42,6 +42,19 @@ else
   fi
 fi
 
+# Gestures need read access to libinput devices; repair restores that too.
+if getent group input >/dev/null 2>&1; then
+  if ! id -nG "$target_user" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+    if (( EUID == 0 )); then
+      usermod -aG input "$target_user" 2>/dev/null \
+        || log "Could not add $target_user to input; gestures may need a logout/login."
+    elif (( user_system )); then
+      sudo -n usermod -aG input "$target_user" 2>/dev/null \
+        || log "Could not add $target_user to input; gestures may need a logout/login."
+    fi
+  fi
+fi
+
 target_env=(
   env
   "HOME=$target_home"

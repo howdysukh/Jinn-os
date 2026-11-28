@@ -152,6 +152,10 @@ fi
 if ! grep -q 'values\[0\] += numbers\[0\]' "$ROOT/dotfiles/.local/bin/gestures"; then
     bad "gesture daemon does not accumulate swipe movement"
 fi
+if ! grep -q 'usermod -aG input' "$ROOT/install.sh" \
+        || ! grep -q 'usermod -aG input' "$ROOT/scripts/repair.sh"; then
+    bad "install/repair do not grant libinput access for gestures"
+fi
 if grep -Eq '^[[:space:]]*"xfce4-settings"' "$ROOT/installer/cleanup.py"; then
     bad "foreign-desktop cleanup would purge the Jinn settings manager"
 fi
@@ -302,6 +306,31 @@ if ! grep -q 'timeout 2' "$ROOT/dotfiles/.local/bin/volume" \
         || ! grep -q 'timeout 3 pactl' "$ROOT/dotfiles/.local/bin/fix-audio"; then
     bad "audio helpers can hang when no sound server is available"
 fi
+
+note "checking terminal polish"
+if ! python3 - "$ROOT" <<'PY'
+import json, sys
+from pathlib import Path
+config = json.loads((Path(sys.argv[1]) / "dotfiles/.config/fastfetch/config.jsonc").read_text())
+assert config.get("modules") == ["os", "shell", "uptime", "memory"], config.get("modules")
+PY
+then
+    bad "fastfetch config is not the compact four-module layout"
+fi
+for line in 'tab_bar_style powerline' 'tab_bar_edge top' 'tab_bar_min_tabs 1' \
+             'tab_title_template "{title}"' 'active_tab_font_style bold'; do
+    if ! grep -Fq "$line" "$ROOT/dotfiles/.config/kitty/kitty.conf"; then
+        bad "kitty config is missing: $line"
+    fi
+done
+for theme in minimal-dark cyberpunk tokyo-night forest; do
+    conf="$ROOT/dotfiles/.local/share/desktop-themes/themes/$theme/kitty.conf"
+    if ! grep -q '^active_tab_background ' "$conf" \
+            || ! grep -q '^inactive_tab_background ' "$conf" \
+            || ! grep -q '^tab_bar_background ' "$conf"; then
+        bad "theme $theme has no tab-bar colours"
+    fi
+done
 
 note "checking screenshot galleries"
 for shot in desktop.jpg themes/minimal-dark.jpg themes/cyberpunk.jpg \

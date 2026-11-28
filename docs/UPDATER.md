@@ -58,7 +58,7 @@ Build the payload from the repo:
 python3 tools/package_update.py
 ```
 
-Attach these two files to a GitHub Release tagged `0.2.0` (or newer):
+Attach these two files to a GitHub Release tagged `0.2.1` (or newer):
 
 ```text
 dist/jinn-os.tar.gz
@@ -75,12 +75,12 @@ monitor(s) and runs `desktop-fix-input`. No apt command is run.
 ### One-time bootstrap for older installs
 
 Systems installed before 0.2.0 have an older `jinn-update` launcher. Run
-`jinn update` twice for this release:
+`jinn update` twice the first time you use the updater:
 
 1. The first run refreshes the launcher and self-contained updater bundle.
 2. The second run applies the new dotfiles, bar and keyboard fixes.
 
-Fresh 0.2.0 installs need only one update.
+Installs made with 0.2.0 or newer need one update for 0.2.1.
 
 ---
 

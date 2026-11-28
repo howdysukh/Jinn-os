@@ -249,6 +249,13 @@ fi
 if ! grep -q 'desktop-fix-input' "$ROOT/dotfiles/.config/i3/config.tmpl"; then
     bad "i3 does not run or expose the keyboard recovery helper"
 fi
+if ! grep -Fq '"PATH=$target_home/.local/bin:' "$ROOT/scripts/repair.sh"; then
+    bad "repair does not put the target user's bin directory on PATH"
+fi
+if ! grep -Fq 'polybar_launcher="$target_home/.local/bin/desktop-polybar"' "$ROOT/scripts/repair.sh" \
+        || ! grep -Fq 'input_fixer="$target_home/.local/bin/desktop-fix-input"' "$ROOT/scripts/repair.sh"; then
+    bad "repair does not use absolute paths for the desktop helpers"
+fi
 
 note "checking release updater packaging"
 package_dir="$(mktemp -d)"

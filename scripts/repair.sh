@@ -47,6 +47,7 @@ target_env=(
   "HOME=$target_home"
   "USER=$target_user"
   "LOGNAME=$target_user"
+  "PATH=$target_home/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games"
   "PYTHONPATH=$repo${PYTHONPATH:+:$PYTHONPATH}"
 )
 [[ -n "${DISPLAY:-}" ]] && target_env+=("DISPLAY=$DISPLAY")
@@ -104,12 +105,20 @@ if as_target i3-msg -t get_version >/dev/null 2>&1; then
   log "Restarted i3 so the bar, compositor and theme load now."
   # i3 `exec` lines only run on a cold start, so start the bar here when the
   # session was restarted in place.
-  if command -v polybar >/dev/null 2>&1 && ! as_target pgrep -x polybar >/dev/null 2>&1; then
-    as_target setsid desktop-polybar desktop >/dev/null 2>&1 < /dev/null &
-    log "Started Polybar on the connected monitor."
+  polybar_launcher="$target_home/.local/bin/desktop-polybar"
+  input_fixer="$target_home/.local/bin/desktop-fix-input"
+  if as_target sh -c 'command -v polybar' >/dev/null 2>&1 && ! as_target pgrep -x polybar >/dev/null 2>&1; then
+    if [[ -x "$polybar_launcher" ]]; then
+      as_target setsid "$polybar_launcher" desktop >/dev/null 2>&1 < /dev/null &
+      log "Started Polybar on the connected monitor."
+    else
+      log "Warning: $polybar_launcher is missing; run the installer first."
+    fi
   fi
-  as_target desktop-fix-input >/dev/null 2>&1 || true
-  log "Reset keyboard layout and freed any stuck modifiers."
+  if [[ -x "$input_fixer" ]]; then
+    as_target "$input_fixer" >/dev/null 2>&1 || true
+    log "Reset keyboard layout and freed any stuck modifiers."
+  fi
 fi
 
 if (( root_system )); then

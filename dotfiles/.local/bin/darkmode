@@ -64,9 +64,6 @@ apply() {
     set_ini "$GTK4" 'gtk-theme-name' "$theme"
     set_ini "$GTK4" 'gtk-application-prefer-dark-theme' "$prefer"
 
-    if command -v xfconf-query >/dev/null 2>&1; then
-        xfconf-query -c xsettings -p /Net/ThemeName -s "$theme" >/dev/null 2>&1 || true
-    fi
     if command -v gsettings >/dev/null 2>&1; then
         if [ "$mode" = on ]; then
             gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true

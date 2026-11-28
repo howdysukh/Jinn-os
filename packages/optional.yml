@@ -23,9 +23,6 @@ packages:
   - name: unzip
     description: ZIP extraction utility
     default: false
-  - name: xfce4-terminal
-    description: Alternative terminal emulator
-    default: false
   - name: lm-sensors
     description: Hardware temperature sensors
     default: false

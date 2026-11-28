@@ -1,8 +1,8 @@
 """GTK 3 graphical installer for Jinn OS.
 
 Page flow: Welcome, Hardware, Applications, More Apps, Advanced, Ready,
-Install, Done. Normal mode never touches disks; destructive disk workflows
-live only on the Advanced page and need a clear acknowledgement.
+Install, Done. Jinn OS is a dotfiles/shell layer: disks are never touched and
+no operating system is installed.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import apt as aptmod
-from . import disks, files as filesmod, hardware, packages as pkgmod
-from .paths import log
+from . import cleanup, files as filesmod, hardware, packages as pkgmod
+from .paths import log, set_no_write_logging
 from .spirit import SpiritAnimation
 
 PAGE_IDS = (
@@ -461,7 +461,7 @@ class ApplicationsPage(Page):
             self.app,
             Gtk.MessageType.QUESTION,
             Gtk.ButtonsType.YES_NO,
-            f"Use {selected} instead of Thunar?",
+            f"Use {selected} instead of PCManFM?",
             f"{selected} will be installed and chosen as the file manager.",
         )
         if response != Gtk.ResponseType.YES:
@@ -502,8 +502,10 @@ class ApplicationsPage(Page):
 
     def selected_packages(self) -> list[str]:
         names = [name for name, check in self.toggles.items() if check.get_active()]
+        default_browsers = {pkg.name for pkg in self._role("browser-default")}
+        names.extend(default_browsers)
         browser = self.browser_combo.get_active_id()
-        if browser:
+        if browser and browser not in default_browsers:
             names.append(browser)
         manager = self.file_manager()
         if manager:
@@ -558,7 +560,8 @@ class AdditionalPage(Page):
         entry_box.pack_start(remove, False, False, 0)
         root.pack_start(entry_box, False, False, 0)
 
-        view = Gtk.TreeView(model=self.store)
+        self.view = Gtk.TreeView(model=self.store)
+        view = self.view
         for index, heading in enumerate(("Package", "Description")):
             renderer = Gtk.CellRendererText()
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -616,12 +619,7 @@ class AdditionalPage(Page):
         log(f"Queued additional package: {name}")
 
     def _on_remove(self, _button: Gtk.Button) -> None:
-        view = next(
-            widget
-            for widget in self._walk(self)
-            if isinstance(widget, Gtk.TreeView)
-        )
-        selection = view.get_selection()
+        selection = self.view.get_selection()
         model, tree_iter = selection.get_selected()
         if tree_iter is not None:
             model.remove(tree_iter)
@@ -645,36 +643,15 @@ class AdditionalPage(Page):
 
 
 class AdvancedPage(Page):
-    """Alternatives, firmware choice, and card-based disk workflows."""
+    """Firmware choice and removal of leftover desktop environments."""
 
     title = "Advanced"
 
     def __init__(self, app: "JinnInstaller") -> None:
         super().__init__(app)
-        self.advanced_toggles: dict[str, Gtk.CheckButton] = {}
-        self.devices_loaded = False
-        self.selected_mode = "none"
-        self.mode_cards: dict[str, Gtk.Button] = {}
-        self.mode_marks: dict[str, Gtk.Label] = {}
-
-    def _card(self, mode: str, title: str, body: str) -> Gtk.Button:
-        button = Gtk.Button()
-        button.set_relief(Gtk.ReliefStyle.NONE)
-        button.set_hexpand(True)
-        button.get_style_context().add_class("jinn-card")
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        content.set_border_width(12)
-        heading = _label(f"<b>{title}</b>", markup=True, wrap=False)
-        detail = _label(body, wrap=True)
-        mark = _label("", wrap=False)
-        content.pack_start(heading, False, False, 0)
-        content.pack_start(detail, False, False, 0)
-        content.pack_start(mark, False, False, 0)
-        button.add(content)
-        button.connect("clicked", lambda _button: self._select_mode(mode))
-        self.mode_cards[mode] = button
-        self.mode_marks[mode] = mark
-        return button
+        self.firmware_check: Gtk.CheckButton | None = None
+        self.remove_check: Gtk.CheckButton | None = None
+        self.found = cleanup.ForeignDesktop()
 
     def build(self) -> Gtk.Widget:
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -691,246 +668,64 @@ class AdvancedPage(Page):
 
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
-        inner.pack_start(_section("Extra session"), False, False, 0)
-        for pkg in pkgmod.all_packages(self.app.manifests):
-            if not pkg.advanced_only:
-                continue
-            check = Gtk.CheckButton(label="niri — Wayland scrollable-tiling session")
-            check.set_active(pkg.default)
-            self.advanced_toggles[pkg.name] = check
-            inner.pack_start(check, False, False, 0)
-        inner.pack_start(
-            _label("Debian 13 does not package niri yet. Jinn skips it if it is missing."),
-            False,
-            False,
-            0,
-        )
-
         inner.pack_start(_section("Firmware"), False, False, 0)
         self.firmware_check = Gtk.CheckButton(
             label="Include non-free firmware for Wi-Fi and graphics"
         )
         inner.pack_start(self.firmware_check, False, False, 0)
 
-        inner.pack_start(_section("Disk mode"), False, False, 0)
-        self.safe_card = self._card("none", "Leave my disks alone", "Nothing on disk changes. This is the default.")
-        inner.pack_start(self.safe_card, False, False, 0)
+        inner.pack_start(_section("Other desktops"), False, False, 0)
+        self.found = cleanup.detect()
+        if self.found.any():
+            for line in self.found.display_lines():
+                inner.pack_start(_label(line, wrap=True), False, False, 0)
+            self.remove_check = Gtk.CheckButton(
+                label="Remove those desktops and keep only the Jinn shell"
+            )
+            self.remove_check.set_active(False)
+        else:
+            self.remove_check = Gtk.CheckButton(label="No other desktop was found")
+            self.remove_check.set_active(False)
+            self.remove_check.set_sensitive(False)
+            inner.pack_start(
+                _label("Your disks are never touched. Jinn installs no operating system.", wrap=True),
+                False,
+                False,
+                0,
+            )
+        inner.pack_start(self.remove_check, False, False, 0)
 
-        choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        choices.pack_start(
-            self._card("erase", "Erase a disk", "Every partition on the chosen disk will be destroyed."),
+        inner.pack_start(
+            _label(
+                "Jinn OS only configures dotfiles on this Debian system. "
+                "No partitions are formatted and no OS is installed.",
+                wrap=True,
+            ),
             False,
             False,
             0,
         )
-        choices.pack_start(
-            self._card("dual", "Dual-boot", "Use existing partitions without formatting them."),
-            False,
-            False,
-            0,
-        )
-        choices.pack_start(
-            self._card("manual", "Manual", "Choose partitions and optional formatting yourself."),
-            False,
-            False,
-            0,
-        )
-        inner.pack_start(choices, False, False, 0)
-
-        self.disk_warning = _label("", markup=True, wrap=True)
-        self.disk_warning.set_justify(Gtk.Justification.CENTER)
-        inner.pack_start(self.disk_warning, False, False, 4)
-
-        self.target_grid = Gtk.Grid()
-        self.target_grid.set_row_spacing(5)
-        self.target_grid.set_column_spacing(8)
-        self.target_grid.set_margin_top(4)
-
-        self.disk_combo = Gtk.ComboBoxText()
-        self.root_combo = Gtk.ComboBoxText()
-        self.efi_combo = Gtk.ComboBoxText()
-        self.home_combo = Gtk.ComboBoxText()
-        self.format_root = Gtk.CheckButton(label="Format root partition (ext4)")
-        self.format_home = Gtk.CheckButton(label="Format home partition (ext4)")
-
-        rows = (
-            (0, "Whole disk to erase", self.disk_combo),
-            (1, "Existing root partition", self.root_combo),
-            (2, "EFI partition (optional)", self.efi_combo),
-            (3, "Home partition (optional)", self.home_combo),
-        )
-        for row, text, combo in rows:
-            self.target_grid.attach(_label(text, wrap=False), 0, row, 1, 1)
-            self.target_grid.attach(combo, 1, row, 1, 1)
-        self.target_grid.attach(self.format_root, 1, 4, 1, 1)
-        self.target_grid.attach(self.format_home, 1, 5, 1, 1)
-        inner.pack_start(self.target_grid, False, False, 0)
-
-        self.skipped_label = _label("", wrap=True)
-        inner.pack_start(self.skipped_label, False, False, 0)
-
-        self.ack_check = Gtk.CheckButton()
-        self.ack_label = _label("", markup=True, wrap=True)
-        self.ack_check.add(self.ack_label)
-        inner.pack_start(self.ack_check, False, False, 0)
-
-        self.preview_button = Gtk.Button(label="Show disk actions")
-        self.preview_button.connect("clicked", self._on_preview)
-        inner.pack_start(self.preview_button, False, False, 0)
-        self.preview_view = Gtk.TextView()
-        self.preview_view.set_editable(False)
-        self.preview_view.set_wrap_mode(Gtk.WrapMode.WORD)
-        inner.pack_start(_scrolled(self.preview_view), True, True, 4)
 
         root.pack_start(_scrolled(inner), True, True, 0)
-        self._select_mode("none")
         return root
 
-    def on_enter(self) -> None:
-        if not self.devices_loaded:
-            self._load_devices()
-
-    def _load_devices(self) -> None:
-        try:
-            devices, skipped = disks.selectable_devices()
-        except disks.DiskError as exc:
-            self.preview_view.get_buffer().set_text(f"Could not list devices: {exc}")
-            return
-        for combo in (self.disk_combo, self.root_combo, self.efi_combo, self.home_combo):
-            combo.remove_all()
-        for device in devices:
-            note = disks.device_warning(device)
-            text = device.display + (f"  [{note}]" if note else "")
-            if device.type == "disk":
-                self.disk_combo.append(device.path, text)
-            elif device.type == "part":
-                for combo in (self.root_combo, self.efi_combo, self.home_combo):
-                    combo.append(device.path, text)
-        if skipped:
-            self.skipped_label.set_label(
-                "Hidden for safety: " + "; ".join(skipped)
-            )
-        else:
-            self.skipped_label.set_label("")
-        self.devices_loaded = True
-        log(f"Disk detection offered {len(devices)} device(s), hid {len(skipped)}")
-
-    def _mode(self) -> str:
-        return self.selected_mode
-
-    def _select_mode(self, mode: str) -> None:
-        self.selected_mode = mode
-        destructive = mode != "none"
-        for key, button in self.mode_cards.items():
-            context = button.get_style_context()
-            if key == mode:
-                context.add_class("selected")
-                self.mode_marks[key].set_label("● Selected")
-            else:
-                context.remove_class("selected")
-                self.mode_marks[key].set_label("")
-        self.target_grid.set_sensitive(destructive)
-        self.ack_check.set_sensitive(destructive)
-        self.preview_button.set_sensitive(destructive)
-        self.format_root.set_sensitive(mode == "manual")
-        self.format_home.set_sensitive(mode == "manual")
-
-        warning = "Your disks stay exactly as they are."
-        acknowledgement = "Disk changes are allowed"
-        if mode == "erase":
-            warning = (
-                "<span foreground='#e06c75'><b>This will erase every partition "
-                "on the disk you choose. All data on it will be gone.</b></span>"
-            )
-            acknowledgement = (
-                "<span foreground='#e06c75'><b>I understand this will erase the selected disk</b></span>"
-            )
-        elif destructive:
-            warning = (
-                "<span foreground='#e06c75'><b>This will modify partitions on the "
-                "disk you choose. Make a backup first.</b></span>"
-            )
-            acknowledgement = (
-                "<span foreground='#e06c75'><b>I understand this will modify the selected disk</b></span>"
-            )
-        self.disk_warning.set_markup(warning)
-        self.ack_label.set_markup(acknowledgement)
-        self.ack_check.set_active(False)
-        self.app.disk_dry_run = self.app.dry_run
-
-    def _chosen(self, combo: Gtk.ComboBoxText) -> str:
-        return combo.get_active_id() or ""
-
-    def _build_plan(self) -> list[disks.PlanStep]:
-        mode = self._mode()
-        if mode == "none":
-            return []
-        if mode == "erase":
-            disk = self._chosen(self.disk_combo)
-            if not disk:
-                raise disks.DiskError("Select a whole disk to erase.")
-            return disks.build_erase_plan(disk)
-        root = self._chosen(self.root_combo)
-        if not root:
-            raise disks.DiskError("Select an existing root partition.")
-        efi = self._chosen(self.efi_combo)
-        if mode == "dual":
-            return disks.build_dual_boot_plan(root, efi)
-        home = self._chosen(self.home_combo)
-        return disks.build_manual_plan(
-            root,
-            efi,
-            home,
-            format_root=self.format_root.get_active(),
-            format_home=self.format_home.get_active(),
-        )
-
-    def _on_preview(self, _button: Gtk.Button) -> None:
-        try:
-            plan = self._build_plan()
-        except disks.DiskError as exc:
-            self.preview_view.get_buffer().set_text(f"REFUSED: {exc}")
-            _dialog(self.app, Gtk.MessageType.ERROR, Gtk.ButtonsType.OK, str(exc))
-            return
-        lines = disks.preview_plan(plan, log_fn=self.app.ui_log)
-        self.preview_view.get_buffer().set_text("\n".join(lines))
-
     def validate(self) -> str | None:
-        mode = self._mode()
-        self.app.firmware_nonfree = self.firmware_check.get_active()
-        self.app.advanced_packages = [
-            name for name, check in self.advanced_toggles.items() if check.get_active()
-        ]
-        self.app.disk_dry_run = self.app.dry_run
-        self.app.disk_mode = mode
-        if mode == "none":
-            self.app.disk_plan = []
-            self.app.disk_phrase = ""
-            self.app.disk_expected_phrase = ""
-            return None
-        if not self.ack_check.get_active():
-            return "Tick the red confirmation line before changing disks."
-        expected = (
-            disks.ERASE_CONFIRM_PHRASE
-            if mode == "erase"
-            else disks.MODIFY_CONFIRM_PHRASE
+        self.app.firmware_nonfree = bool(
+            self.firmware_check and self.firmware_check.get_active()
         )
-        try:
-            self.app.disk_plan = self._build_plan()
-        except disks.DiskError as exc:
-            return str(exc)
-        self.app.disk_phrase = expected
-        self.app.disk_expected_phrase = expected
+        self.app.remove_foreign_desktops = bool(
+            self.remove_check and self.remove_check.get_active()
+        )
         return None
 
     def summary(self) -> list[str]:
-        lines = [
-            f"Non-free firmware: {'included' if self.firmware_check.get_active() else 'not included'}"
+        firmware = "included" if self.firmware_check and self.firmware_check.get_active() else "not included"
+        other = "remove" if self.remove_check and self.remove_check.get_active() else "keep"
+        return [
+            f"Non-free firmware: {firmware}",
+            f"Other desktops: {other}",
+            "Disks: untouched",
         ]
-        selected = [name for name, check in self.advanced_toggles.items() if check.get_active()]
-        lines.append("Extra sessions: " + (", ".join(selected) or "none"))
-        lines.append(f"Disk mode: {self._mode()}")
-        return lines
 
 
 class SummaryPage(Page):
@@ -1095,12 +890,7 @@ class JinnInstaller(Gtk.Application):
         self.manifests = pkgmod.load_manifests()
         self.hardware_report: hardware.HardwareReport | None = None
         self.firmware_nonfree = False
-        self.advanced_packages: list[str] = []
-        self.disk_mode = "none"
-        self.disk_plan: list[disks.PlanStep] = []
-        self.disk_phrase = ""
-        self.disk_expected_phrase = ""
-        self.disk_dry_run = True
+        self.remove_foreign_desktops = False
         self.final_packages: list[str] = []
         self.install_started = False
         self.install_running = False
@@ -1273,7 +1063,6 @@ class JinnInstaller(Gtk.Application):
             self.hardware_report = hardware.detect()
         for page in ("applications", "advanced", "additional"):
             names.extend(self.pages[page].selected_packages())
-        names.extend(self.advanced_packages)
         tags = set(self.hardware_report.tags)
         if self.firmware_nonfree:
             tags.add("firmware_nonfree")
@@ -1313,6 +1102,14 @@ class JinnInstaller(Gtk.Application):
                 refresh=not self.dry_run,
                 log_fn=self.ui_log,
             )
+            if self.remove_foreign_desktops:
+                self.ui_progress(0.55, "Removing other desktops…")
+                cleanup.clean(
+                    self.pages["advanced"].found,
+                    remove_packages=True,
+                    dry_run=self.dry_run,
+                    log_fn=self.ui_log,
+                )
             self.ui_progress(0.70, "Installing user files…")
             filesmod.install_user_files(
                 dry_run=self.dry_run,
@@ -1320,19 +1117,10 @@ class JinnInstaller(Gtk.Application):
                 manifests=self.manifests,
                 log_fn=self.ui_log,
             )
-            if self.disk_plan:
-                self.ui_progress(0.85, "Processing disk plan…")
-                disks.execute_plan(
-                    self.disk_plan,
-                    dry_run=self.dry_run or self.disk_dry_run,
-                    confirmation_phrase=self.disk_phrase,
-                    expected_phrase=self.disk_expected_phrase,
-                    log_fn=self.ui_log,
-                )
             self.ui_progress(1.0, "Finished")
             success = True
             message = (
-                "Dry run finished. No apt changes, file writes, or disk actions were applied."
+                "Dry run finished. No apt changes, package removals, or file writes were applied."
                 if self.dry_run
                 else "Packages and user files are in place. Log out and back in to start the desktop."
             )
@@ -1360,6 +1148,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Simulate apt actions, write no user files, and never execute disk commands",
     )
     args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
+    set_no_write_logging(args.dry_run)
     log(f"Launching Jinn OS installer (dry_run={args.dry_run})")
     app = JinnInstaller(dry_run=args.dry_run)
     return int(app.run([sys.argv[0]]))

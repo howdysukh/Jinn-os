@@ -153,13 +153,12 @@ Run `jinn theme validate .` from inside your theme directory before publishing.
 
 ## Optional: macOS cursor theme
 
-The live desktop uses the user-installed **macOS cursor theme** from
-[ful1e5/apple_cursor](https://github.com/ful1e5/apple_cursor) (`macOS` and
-`macOS-White`). It is a third-party download with its own licence, so it is
-**not bundled** in this repository. See
+The bundled desktop uses the **macOS cursor theme** from
+[ful1e5/apple_cursor](https://github.com/ful1e5/apple_cursor). The archive is
+in `assets/macOS-cursors.tar.xz` and is extracted automatically by the installer
+into `~/.local/share/icons/macOS`, with `~/.icons/macOS` linked to it. See
 [docs/CURRENT-DESKTOP.md](../docs/CURRENT-DESKTOP.md) for the current cursor
 settings (`.Xresources`, `.icons/default/index.theme`).
 
-To use it, install the cursor release into `~/.local/share/icons/` yourself,
-then set the cursor theme in your display settings. Jinn works fine with any
-X11 cursor theme; the built-in `desktop-modern` icon theme is bundled.
+Only the `macOS` variant is bundled. Jinn works fine with any X11 cursor theme;
+the built-in `desktop-modern` icon theme is bundled separately.

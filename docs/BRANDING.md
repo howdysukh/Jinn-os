@@ -25,7 +25,7 @@ Good:
 
 - “Quiet helper spirit.”
 - “Nothing touched yet.”
-- “Thunar is ready. Replace it?”
+- “PCManFM is ready. Replace it?”
 - “Your files stay yours.”
 
 Avoid:

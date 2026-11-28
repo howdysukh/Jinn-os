@@ -12,8 +12,8 @@ Repo root for this snapshot: `dotfiles/`.
 
 | Source (relative to `$HOME`) | Repo path | Notes |
 | --- | --- | --- |
-| `.local/bin/*` | `dotfiles/.local/bin/*` | All scripts and all `desktop-*` compatibility links. `__pycache__` excluded. |
-| `.config/i3/config.tmpl` | `dotfiles/.config/i3/config.tmpl` | Template only. The generated `.config/i3/config` comes from theme apply (`desktop-theme` renders `config.tmpl` with the active palette). |
+| `.local/bin/*` | `dotfiles/.local/bin/*` | All scripts and all `desktop-*` compatibility links, including `native-settings`, `desktop-tap-to-click`, `desktop-tray-applets` and `desktop-lock`. `__pycache__` excluded. |
+| `.config/i3/config.tmpl` | `dotfiles/.config/i3/config.tmpl` | Template only. The installer renders `.config/i3/config` from it with the active palette; theme apply can regenerate it later. |
 | `.config/polybar/*` | `dotfiles/.config/polybar/*` | Includes `config.ini` and the `theme.ini` symlink (retargeted into the repo). |
 | `.config/rofi/*` | `dotfiles/.config/rofi/*` | Includes `config.rasi` and `theme.rasi` symlink. |
 | `.config/kitty/*` | `dotfiles/.config/kitty/*` | Includes `kitty.conf` and `theme.conf` symlink. |
@@ -21,20 +21,19 @@ Repo root for this snapshot: `dotfiles/`.
 | `.config/picom/*` | `dotfiles/.config/picom/*` | `picom.conf`. |
 | `.config/gtk-3.0/*` | `dotfiles/.config/gtk-3.0/*` | `settings.ini` plus the `gtk.css` theme symlink. |
 | `.config/gtk-4.0/settings.ini` | `dotfiles/.config/gtk-4.0/settings.ini` | GTK 4 settings. |
-| `.config/xfce4/xfconf/xfce-perchannel-xml/*.xml` | `dotfiles/.config/xfce4/xfconf/xfce-perchannel-xml/` | Pointer, xsettings, displays, keyboard shortcuts, power, Thunar, window manager settings. |
 | `.config/systemd/user/*.service` | `dotfiles/.config/systemd/user/` | `shell-ui.service`. |
 | `.config/systemd/user/default.target.wants/*` | `dotfiles/.config/systemd/user/default.target.wants/` | Symlink preserved as `../shell-ui.service`. |
 | `.config/desktop/*` | `dotfiles/.config/desktop/` | `settings.conf`, `gestures.conf`, `dark-mode`. |
 | `.config/fastfetch/*` | `dotfiles/.config/fastfetch/` | `config.jsonc`. |
-| `.config/Thunar/*` | `dotfiles/.config/Thunar/` | `accels.scm`, `uca.xml`. |
 | `.Xresources` | `dotfiles/.Xresources` | Cursor theme and size. |
-| `.xinitrc` | `dotfiles/.xinitrc` | X session entry point. |
+| `.xinitrc` | `dotfiles/.xinitrc` | X session entry point; puts `~/.local/bin` on `PATH` for i3's helpers. |
+| `ascii.txt` | `dotfiles/ascii.txt` | Penguin glyph art read by `desktop-boot-animation`. |
 | `.local/share/applications/*.desktop` | `dotfiles/.local/share/applications/` | `chromium.desktop` custom launcher. |
 | `.local/share/desktop-gestures/*` | `dotfiles/.local/share/desktop-gestures/` | `actions.conf`. |
 | `.local/share/desktop-themes/*` | `dotfiles/.local/share/desktop-themes/` | Generators, `current`, `templates/`, `lock-assets/` and all four themes with palettes, generated configs, wallpapers, `wallpaper.png` and `lock.jpg`. Structure preserved. `__pycache__` excluded. |
 | `.local/share/icons/desktop-modern` | `dotfiles/.local/share/icons/desktop-modern` | Bundled Wi-Fi status icon theme. |
 | `.icons/desktop-modern` (symlink) | `dotfiles/.icons/desktop-modern` | Retargeted to `../.local/share/icons/desktop-modern` inside the repo. |
-| `.icons/default/index.theme` | `dotfiles/.icons/default/index.theme` | Cursor fallback config; references the optional macOS cursor download. |
+| `.icons/default/index.theme` | `dotfiles/.icons/default/index.theme` | Cursor fallback config; inherits the bundled `macOS` cursor theme. |
 | `README-DESKTOP.md` | `docs/CURRENT-DESKTOP.md` | Copied because `docs/` exists; owned by the docs agent. |
 
 `desktop-modern-dark` was not present in the live home, so nothing was copied
@@ -65,19 +64,26 @@ All links resolve inside the repo (zero broken links).
 - Generated/runtime state: `.config/i3/config` (rendered from `config.tmpl` by
   theme apply), `.fehbg`, `.xsession-errors`, `.local/share/applications/mimeinfo.cache`.
 - Python bytecode: `.local/bin/__pycache__`, `.local/share/desktop-themes/__pycache__`.
+- XFCE/Thunar configuration (`.config/xfce4/`, `.config/Thunar/`) and their
+  launchers were removed with the desktop leftovers; only the Jinn shell remains.
+- Stale icon cache: `desktop-modern/icon-theme.cache` is regenerated locally by
+  `desktop-wifi-icons`, not bundled.
 - Legacy link: `.config/i3/theme.conf` pointed to a stale, pre-rebrand theme
   directory; only `config.tmpl` is bundled, and theme apply regenerates the
   active config.
-- macOS cursor themes (`~/.local/share/icons/macOS`, `macOS-White` and their
-  `.icons/` links): user-installed third-party downloads, not redistributed.
-  Documented as optional in `themes/THEME_FORMAT.md`.
-- Unrelated personal files (`ascii.txt`, `prompt-phase3.txt`, Documents,
-  Downloads, Desktop contents, etc.) are not desktop configuration.
+- macOS cursor theme: bundled as `assets/macOS-cursors.tar.xz` (upstream
+  `ful1e5/apple_cursor` v2.0.1) and extracted by the installer into
+  `~/.local/share/icons/macOS` with a `~/.icons/macOS` link. The white variant
+  (`macOS-White`) is not bundled.
+- Unrelated personal files (`prompt-phase3.txt`, Documents, Downloads, Desktop
+  contents, etc.) are not desktop configuration. `ascii.txt` is bundled because
+  the boot splash reads it.
 
 ## Size and branding
 
-- 146 regular files, 31 symlinks, 44 directories.
-- 35,378,994 bytes on disk (~33.7 MiB); wallpapers are stored uncompressed in
+- 139 regular files, 34 symlinks, 38 directories, excluding ignored
+  `__pycache__` directories (plus the bundled cursor archive in `assets/`).
+- About 35.6 MB on disk (~33.9 MiB); wallpapers are stored uncompressed in
   their original formats.
 - Branding scan of the copied tree: zero textual, filename or symlink-target
   occurrences of the retired device codename (case-insensitive). Three

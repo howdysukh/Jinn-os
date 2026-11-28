@@ -17,8 +17,58 @@ packages:
     required: true
     default: true
     tags: [desktop, x11]
+  - name: lightdm
+    description: Display manager used by the Jinn OS login screen
+    required: true
+    default: true
+    tags: [desktop, login]
+  - name: lightdm-gtk-greeter
+    description: LightDM greeter theme
+    required: true
+    default: true
+    tags: [desktop, login]
+  - name: libglib2.0-bin
+    description: gsettings/gio used by the cursor, dark mode and shell helpers
+    required: true
+    default: true
+    tags: [desktop, settings]
+  - name: xfce4-settings
+    description: Generic settings manager and XSettings daemon used by Start > Settings
+    required: true
+    default: true
+    tags: [desktop, settings]
+  - name: libdbus-glib-1-2
+    description: DBus GLib bindings used by desktop panel helpers
+    required: true
+    default: true
+    tags: [desktop, dbus]
+  - name: gir1.2-notify-0.7
+    description: Notification introspection used by the desktop widgets
+    required: true
+    default: true
+    tags: [desktop, notifications]
+  - name: gir1.2-polkit-1.0
+    description: PolicyKit introspection used by the greeter/helpers
+    required: true
+    default: true
+    tags: [desktop, login]
+  - name: gir1.2-secret-1
+    description: Secret Service introspection used by keyring helpers
+    required: true
+    default: true
+    tags: [desktop, login]
   - name: network-manager
     description: NetworkManager daemon
+    required: true
+    default: true
+    tags: [desktop, wifi]
+  - name: wpasupplicant
+    description: WPA/WPA2 supplicant used by NetworkManager for Wi-Fi
+    required: true
+    default: true
+    tags: [desktop, wifi]
+  - name: iw
+    description: Modern Wi-Fi configuration and scanning tool
     required: true
     default: true
     tags: [desktop, wifi]
@@ -53,25 +103,10 @@ packages:
     default: true
     tags: [desktop, audio]
   - name: pavucontrol
-    description: Volume control panel used by Settings
+    description: Volume control mixer
     required: true
     default: true
     tags: [desktop, audio]
-  - name: xfce4-power-manager
-    description: Laptop power and brightness integration
-    required: true
-    default: true
-    tags: [desktop, laptop]
-  - name: xfce4-panel
-    description: XFCE panel services used by Settings
-    required: true
-    default: true
-    tags: [desktop]
-  - name: xfce4-session
-    description: XFCE session components used by Settings
-    required: true
-    default: true
-    tags: [desktop]
   - name: xinput
     description: Input device inspection and touchpad testing
     required: true
@@ -122,6 +157,11 @@ packages:
     required: true
     default: true
     tags: [desktop]
+  - name: libgtk-layer-shell0
+    description: Wayland layer-shell support required by Polybar builds
+    required: true
+    default: true
+    tags: [desktop, bar]
   - name: rofi
     description: Application launcher and dialogs
     required: true
@@ -139,11 +179,6 @@ packages:
     tags: [desktop]
   - name: picom
     description: X11 compositor for gentle transparency and shadows
-    required: true
-    default: true
-    tags: [desktop]
-  - name: xfce4-settings
-    description: XFCE settings manager and xfsettingsd
     required: true
     default: true
     tags: [desktop]
@@ -222,6 +257,16 @@ packages:
     required: true
     default: true
     tags: [desktop]
+  - name: fonts-dejavu
+    description: Fallback fonts used by the themed lock screen
+    required: true
+    default: true
+    tags: [desktop, fonts, lock]
+  - name: fonts-dejavu-extra
+    description: Extended DejaVu font set for the lock screen
+    required: true
+    default: true
+    tags: [desktop, fonts, lock]
   - name: git
     description: Required by the community theme command
     required: true
@@ -229,6 +274,10 @@ packages:
     tags: [desktop, themes]
   - name: python3-gi
     description: GTK Python bindings used by the installer
+    required: true
+    default: true
+  - name: python3-gi-cairo
+    description: Cairo bindings for the desktop shell overlay and boot splash
     required: true
     default: true
   - name: python3-yaml

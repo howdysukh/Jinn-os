@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Start systray applets only after Polybar owns _NET_SYSTEM_TRAY_S0.
+# Starting nm-applet at the same time as Polybar makes it miss the tray
+# selection and its Wi-Fi icon never appears.
+set -u
+
+for _ in $(seq 1 30); do
+    xdotool search --class polybar >/dev/null 2>&1 && break
+    sleep 0.2
+done
+
+pkill -x nm-applet >/dev/null 2>&1 || true
+setsid nm-applet >/dev/null 2>&1 </dev/null &
+exit 0

@@ -5,31 +5,19 @@ packages:
   - name: firefox-esr
     description: Firefox ESR — default browser
     role: browser-default
-    required: true
     default: true
   - name: chromium
     description: Chromium — optional browser with the Jinn OS launcher
     role: browser-optional
     default: false
-  - name: thunar
-    description: Thunar — default file manager
-    role: file-manager
-    required: true
-    default: true
   - name: pcmanfm
-    description: PCManFM — lightweight alternative file manager
+    description: PCManFM — lightweight file manager
     role: file-manager
-    default: false
+    default: true
   - name: nemo
     description: Nemo — alternative file manager
     role: file-manager
     default: false
-  - name: mousepad
-    description: Simple text editor
-    default: true
-  - name: ristretto
-    description: Lightweight image viewer
-    default: true
   - name: file-roller
     description: Archive manager
     default: true

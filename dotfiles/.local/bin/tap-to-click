@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Enable libinput tap-to-click on every touchpad.
+# i3 (X11) has no `input` config block; that is a Sway feature, so this runs
+# from i3's startup instead and works regardless of the device name.
+set -u
+
+for id in $(xinput list --id-only 2>/dev/null); do
+    name=$(xinput list --name-only "$id" 2>/dev/null || true)
+    case "${name,,}" in
+        *touchpad*|*trackpad*)
+            xinput set-prop "$id" 'libinput Tapping Enabled' 1 >/dev/null 2>&1 || true
+            ;;
+    esac
+done
+exit 0

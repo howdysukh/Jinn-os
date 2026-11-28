@@ -8,7 +8,34 @@ STATE_MIN="$RUNTIME/desktop-minimized"
 STATE_MAX="$RUNTIME/desktop-maximized"
 action="${1:-}"
 target="${2:-}"
-win="${target:-$(xdotool getactivewindow 2>/dev/null || true)}"
+
+# Prefer i3's focused window over `xdotool getactivewindow`: xdotool can
+# return stale/override-redirect ids, and i3 then applies mark/move commands
+# to the focused workspace instead of the intended window.
+focused_window() {
+    i3-msg -t get_tree 2>/dev/null | python3 -c '
+import json
+import sys
+
+def walk(node):
+    if node.get("focused") and node.get("window"):
+        print(node["window"])
+        return True
+    for key in ("nodes", "floating_nodes"):
+        for child in node.get(key, []):
+            if walk(child):
+                return True
+    return False
+
+try:
+    walk(json.load(sys.stdin))
+except Exception:
+    pass
+' 2>/dev/null || true
+}
+
+win="${target:-$(focused_window)}"
+[ -n "$win" ] || win="$(xdotool getactivewindow 2>/dev/null || true)"
 
 floating_state() {
     [ -n "$win" ] || return 0
@@ -50,9 +77,11 @@ case "$action" in
         echo "$win" > "$STATE_MIN"
         # A mark lets restore target this exact window even if the scratchpad
         # already contains other minimized windows.
-        i3-msg "mark --add desktopmin_$win" >/dev/null 2>&1 || true
-        i3-msg 'floating enable' >/dev/null 2>&1 || true
-        i3-msg 'move scratchpad' >/dev/null 2>&1 || true
+        # Criteria target the exact window. Bare i3 commands would act on
+        # whatever has focus (often the workspace), leaving no dock entry.
+        i3-msg "[id=$win] mark --add desktopmin_$win" >/dev/null 2>&1 || true
+        i3-msg "[id=$win] floating enable" >/dev/null 2>&1 || true
+        i3-msg "[id=$win] move scratchpad" >/dev/null 2>&1 || true
         ;;
     restore)
         id="${2:-}"

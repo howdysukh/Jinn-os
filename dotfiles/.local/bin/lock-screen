@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lock the Desktop desktop with a themed i3lock background.
+# Lock the Jinn desktop with a themed i3lock background.
 set -u
 export PATH="$HOME/.local/bin:$PATH"
 

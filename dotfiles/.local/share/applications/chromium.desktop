@@ -4,8 +4,8 @@ Type=Application
 Name=Chromium Web Browser
 GenericName=Web Browser
 Comment=Access the Internet
-Exec={{JINN_HOME}}/.local/bin/chromium %U
-TryExec={{JINN_HOME}}/.local/bin/chromium
+Exec={{JINN_HOME}}/.local/bin/jinn-chromium %U
+TryExec=/usr/bin/chromium
 Icon=chromium
 Terminal=false
 Categories=Network;WebBrowser;
@@ -15,8 +15,8 @@ Actions=new-window;new-private-window;
 
 [Desktop Action new-window]
 Name=Open a New Window
-Exec={{JINN_HOME}}/.local/bin/chromium --new-window
+Exec={{JINN_HOME}}/.local/bin/jinn-chromium --new-window
 
 [Desktop Action new-private-window]
 Name=Open a New Incognito Window
-Exec={{JINN_HOME}}/.local/bin/chromium --incognito
+Exec={{JINN_HOME}}/.local/bin/jinn-chromium --incognito

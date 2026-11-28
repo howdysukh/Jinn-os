@@ -6,11 +6,12 @@
 - Package names are never interpolated into shell commands.
 - All apt operations use argument lists and `shell=False`.
 
-## Disk input
+## Other-desktop cleanup
 
-- Device paths must come from detected `lsblk` output, not free-form user strings.
-- Destructive operations require a clear red acknowledgement and an optional action preview.
-- The running root device is protected unless running from live media.
+- Jinn never formats, mounts, wipes or resizes disks and never installs an OS.
+- Only an allowlisted set of foreign desktop packages and config paths is considered.
+- Cleanup is opt-in and backs up user config before removing it.
+- Package purges use argv lists, never `autoremove`, and only happen with explicit consent.
 
 ## Updates
 

@@ -23,7 +23,8 @@ Jinn OS is a dotfiles project, like Celestia Shell.
 It is not a whole new Linux distro.  
 It does not ask you to reinstall your computer.
 
-You install Debian. You log in. You run one command.  
+You install Debian on bare metal (recommended), or boot a Debian live ISO.
+You log in. You run one command.
 Jinn turns that desktop into the one you see here.
 
 Nothing fancy. Just a clean desktop that works.
@@ -34,11 +35,11 @@ Nothing fancy. Just a clean desktop that works.
 
 - i3 window manager
 - Polybar with only what you need
-- Rofi launcher and Start menu
+- Rofi launcher and Start menu with a generic native Settings app
 - Kitty terminal
 - Dunst notifications
 - Picom for soft shadows
-- Thunar file manager
+- PCManFM file manager
 - Firefox ESR as the default browser
 - Chromium as an option, with low-power tweaks
 - Wi-Fi through `nm-applet`
@@ -48,7 +49,6 @@ Nothing fancy. Just a clean desktop that works.
 - power menu, lock screen and dark mode
 - system widget on the desktop layer
 - four themes: Minimal Dark, Cyberpunk, Tokyo Night, Forest
-- XFCE Settings Manager for the settings people actually use
 
 The idea is simple: the wallpaper stays the star. Everything else stays quiet.
 
@@ -110,15 +110,39 @@ Both installers ask the same simple things:
 - Browser and file manager
 - Any extra Debian packages
 - Non-free firmware
-- Disk mode
+- Whether to remove another desktop left on the machine
 - “Ready to transition?”
 
-Normal install **does not touch your disks**.  
-Disk tools are in Advanced and need a clear tick-box warning. No typing games.
+Jinn **never formats, resizes or mounts disks** and never installs an operating
+system. It only adds packages, dotfiles and a login session on top of the Debian
+system you already have. If another desktop is found, Advanced can remove its
+leftovers after confirmation; your files are backed up first.
 
 ### 4. Log out and back in
 
-That’s it. The desktop is ready.
+That’s it. The desktop is ready. The installer makes **Jinn OS the default and
+only session** in the login menu; distro session entries are moved aside to
+`/var/lib/jinn-os/disabled-sessions` and restored by `./uninstall.sh`.
+XFCE packages are no longer installed or needed by the rice.
+
+Already installed and stuck in XFCE? From the repo run:
+
+```bash
+./scripts/repair.sh
+```
+
+It re-extracts the bundled rice into your home, sets `~/.dmrc` to Jinn OS and
+(with sudo) hides the other login sessions. Nothing is downloaded and no disks
+are touched. Log out and back in afterwards.
+
+The installer also gives NetworkManager control of Wi-Fi. If a pre-existing
+`/etc/network/interfaces` still lists your wireless card, run once:
+
+```bash
+sudo ./scripts/fix-wifi.sh
+```
+
+That script only edits network ownership; it never installs an OS or touches disks.
 
 ---
 
@@ -140,9 +164,10 @@ Important: this sets up the Debian session you are running. It does not install 
 
 ## After install
 
-At the login screen, choose **Jinn OS** from the session menu. Then log in.
+At the login screen, **Jinn OS** is the only session offered. Just log in.
 
-If you log in with the default desktop, it will look like normal Debian. That is not Jinn.
+If the greeter still offers other sessions, run `./scripts/repair.sh` with sudo
+cached (`sudo -v` first), then log out and back in.
 
 Useful commands:
 
@@ -212,6 +237,7 @@ Jinn-os/
 ├── dotfiles/     the real desktop config
 ├── installer/    GTK installer
 ├── packages/     package lists
+├── scripts/      repair helper for installed systems
 ├── themes/       built-in theme guide
 ├── updater/      update command and timer
 └── docs/         more notes
@@ -226,7 +252,7 @@ Read these:
 - [docs/INSTALL.md](docs/INSTALL.md)
 - [docs/PACKAGES.md](docs/PACKAGES.md)
 - [docs/UPDATER.md](docs/UPDATER.md)
-- [docs/DISK_SAFETY.md](docs/DISK_SAFETY.md)
+- [docs/CURRENT-DESKTOP.md](docs/CURRENT-DESKTOP.md)
 - [COLLABORATION.md](COLLABORATION.md)
 
 ---

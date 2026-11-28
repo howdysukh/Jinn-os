@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lightweight Rofi editor for touchpad gestures.
+# Lightweight Rofi editor for touchpad gestures; run directly, not from Settings.
 set -u
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -46,7 +46,7 @@ restart_daemon() {
 
 reset_defaults() {
     cat > "$CONFIG" <<'EOF'
-# Touchpad gestures - edit from Settings > Touchpad Gestures
+# Touchpad gestures - the daemon reloads this file automatically
 swipe3_left = Workspace prev
 swipe3_right = Workspace next
 swipe3_up = Fullscreen

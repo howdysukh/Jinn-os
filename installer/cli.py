@@ -11,11 +11,11 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from typing import Iterable, Sequence
+from typing import Sequence
 
 from . import apt as aptmod
-from . import disks, files as filesmod, hardware, packages as pkgmod
-from .paths import log
+from . import cleanup, files as filesmod, hardware, packages as pkgmod
+from .paths import log, set_no_write_logging
 from .system import log as system_log
 
 RESET = "\033[0m"
@@ -75,7 +75,9 @@ def ask(text: str, default: str = "") -> str:
 
 def ask_yes(text: str, default: bool = False, auto_yes: bool = False) -> bool:
     if auto_yes:
-        return True
+        # Accept the documented defaults; never silently opt into optional or
+        # destructive choices whose default is "no".
+        return default
     hint = "Y/n" if default else "y/N"
     answer = ask(f"{text} ({hint})", "y" if default else "n").lower()
     return answer in {"y", "yes"}
@@ -109,15 +111,11 @@ class TerminalInstaller:
         self.manifests = pkgmod.load_manifests()
         self.hardware_report: hardware.HardwareReport | None = None
         self.firmware_nonfree = False
+        self.remove_foreign_desktops = False
+        self.foreign = cleanup.ForeignDesktop()
         self.want_chromium = False
-        self.file_manager = "thunar"
+        self.file_manager = "pcmanfm"
         self.extra_packages: list[str] = []
-        self.advanced_packages: list[str] = []
-        self.disk_mode = "none"
-        self.disk_plan: list[disks.PlanStep] = []
-        self.disk_phrase = ""
-        self.disk_expected_phrase = ""
-        self.disk_dry_run = dry_run
 
     def run(self) -> int:
         banner()
@@ -126,12 +124,7 @@ class TerminalInstaller:
             say("  No problem. Nothing was changed.", DIM)
             return 0
 
-        if disks.is_live_media():
-            say(
-                "  Note: this sets up the live session you booted. "
-                "It does not install a fresh Debian base onto another disk.",
-                DIM,
-            )
+        say("  This configures the current Debian system; it never installs a new OS.", DIM)
 
         self.hardware_page()
         self.applications_page()
@@ -223,83 +216,22 @@ class TerminalInstaller:
         self.firmware_nonfree = ask_yes(
             "Include non-free firmware for Wi-Fi and graphics?", False, self.auto_yes
         )
-        if ask_yes("Include niri Wayland session when available?", False, self.auto_yes):
-            self.advanced_packages.append("niri")
-            say("    Debian 13 has no packaged niri build. Jinn will skip it if missing.", DIM)
 
-        options = [
-            ("none", "Leave disks alone (safe default)"),
-            ("erase", "Erase a whole disk"),
-            ("dual", "Dual-boot with existing partitions"),
-            ("manual", "Manual partition choices"),
-        ]
-        self.disk_mode = ask_choice("Disk mode", options, self.auto_yes)
-
-        if self.disk_mode == "none":
-            say(f"    {GREEN}✓{RESET}  Your disks will not be touched.")
-            return
-
-        expected = (
-            disks.ERASE_CONFIRM_PHRASE
-            if self.disk_mode == "erase"
-            else disks.MODIFY_CONFIRM_PHRASE
-        )
-        action = "ERASE ALL DATA ON" if self.disk_mode == "erase" else "MODIFY PARTITIONS ON"
-        say(f"    {RED}{BOLD}Warning: this will {action} the selected disk.{RESET}")
-
-        devices, skipped = disks.selectable_devices(auto_only=self.auto_yes)
-        for device in devices:
-            note = disks.device_warning(device)
-            text = device.display + (f"  [{note}]" if note else "")
-            say(f"      {text}")
-        if skipped:
-            say(f"    {DIM}Hidden for safety: {'; '.join(skipped)}{RESET}")
-
-        try:
-            self.disk_plan = self._build_plan(devices)
-        except disks.DiskError as exc:
-            say(f"    {RED}Refused: {exc}{RESET}")
-            self.disk_mode = "none"
-            return
-
-        disks.preview_plan(self.disk_plan, log_fn=echo_log)
-        if not ask_yes("I understand the warning above. Continue?", False, self.auto_yes):
-            say("    Disk actions cancelled. Nothing was changed.")
-            self.disk_mode = "none"
-            self.disk_plan = []
-            return
-        self.disk_phrase = expected
-        self.disk_expected_phrase = expected
-
-    def _pick_device(self, devices: Iterable[disks.Device], kind: str, label: str) -> str:
-        matches = [d for d in devices if d.type == kind]
-        if not matches:
-            raise disks.DiskError(f"No {label} was found.")
-        options = [(d.path, d.display) for d in matches]
-        return ask_choice(label, options, self.auto_yes)
-
-    def _build_plan(self, devices: Iterable[disks.Device]) -> list[disks.PlanStep]:
-        devices = list(devices)
-        if self.disk_mode == "erase":
-            return disks.build_erase_plan(self._pick_device(devices, "disk", "Whole disk to erase"))
-        root = self._pick_device(devices, "part", "Existing root partition")
-        efi_options = [d for d in devices if d.type == "part"]
-        efi = ""
-        if efi_options and ask_yes("Use an EFI partition?", False, self.auto_yes):
-            efi = self._pick_device(efi_options, "part", "EFI partition")
-        if self.disk_mode == "dual":
-            return disks.build_dual_boot_plan(root, efi)
-        home = ""
-        home_options = [d for d in devices if d.type == "part"]
-        if home_options and ask_yes("Use a separate home partition?", False, self.auto_yes):
-            home = self._pick_device(home_options, "part", "Home partition")
-        return disks.build_manual_plan(
-            root,
-            efi,
-            home,
-            format_root=ask_yes("Format root as ext4?", False, self.auto_yes),
-            format_home=bool(home) and ask_yes("Format home as ext4?", False, self.auto_yes),
-        )
+        found = cleanup.detect()
+        self.foreign = found
+        if found.any():
+            say("    Other desktop environments found:")
+            for line in found.display_lines():
+                say(f"      {DIM}{line}{RESET}")
+            self.remove_foreign_desktops = ask_yes(
+                "Remove those desktops and keep only the Jinn shell?",
+                False,
+                self.auto_yes,
+            )
+        else:
+            self.remove_foreign_desktops = False
+            say(f"    {GREEN}✓{RESET}  No other desktop environment found.")
+        say(f"    {DIM}Disks are never touched. Jinn does not install an OS.{RESET}")
 
     def collect_packages(self) -> list[str]:
         names: list[str] = []
@@ -313,7 +245,6 @@ class TerminalInstaller:
         names.append(self.file_manager)
         if self.want_chromium:
             names.append("chromium")
-        names.extend(self.advanced_packages)
         tags = set(self.hardware_report.tags if self.hardware_report else ())
         if self.firmware_nonfree:
             tags.add("firmware_nonfree")
@@ -337,9 +268,10 @@ class TerminalInstaller:
         say("    " + ", ".join(names))
         say(f"    File manager: {self.file_manager}")
         say(f"    Non-free firmware: {'yes' if self.firmware_nonfree else 'no'}")
-        say(f"    Disk mode: {self.disk_mode}")
+        say(f"    Other desktops: {'remove' if self.remove_foreign_desktops else 'keep'}")
+        say(f"    Disks: untouched (Jinn installs no OS)")
         if self.dry_run:
-            say(f"    {DIM}Test mode: no real apt changes or disk writes.{RESET}")
+            say(f"    {DIM}Test mode: no apt changes, removals, or file writes.{RESET}")
         return ask_yes("Start the install?", True, self.auto_yes)
 
     def install_page(self) -> int:
@@ -359,6 +291,15 @@ class TerminalInstaller:
                 log_fn=echo_log,
             )
 
+            if self.remove_foreign_desktops:
+                self._progress(0.55, "Removing other desktops")
+                cleanup.clean(
+                    self.foreign,
+                    remove_packages=True,
+                    dry_run=self.dry_run,
+                    log_fn=echo_log,
+                )
+
             self._progress(0.70, "Placing dotfiles and launchers")
             filesmod.install_user_files(
                 dry_run=self.dry_run,
@@ -366,16 +307,6 @@ class TerminalInstaller:
                 manifests=self.manifests,
                 log_fn=echo_log,
             )
-
-            if self.disk_plan:
-                self._progress(0.85, "Processing disk plan")
-                disks.execute_plan(
-                    self.disk_plan,
-                    dry_run=self.dry_run or self.disk_dry_run,
-                    confirmation_phrase=self.disk_phrase,
-                    expected_phrase=self.disk_expected_phrase,
-                    log_fn=echo_log,
-                )
 
             self._progress(1.0, "Finished")
         except Exception as exc:  # noqa: BLE001 - report cleanly in the terminal
@@ -404,6 +335,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Simulate package actions")
     parser.add_argument("--yes", action="store_true", help="Accept all default choices")
     args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
+    set_no_write_logging(args.dry_run)
     log(f"Launching Jinn OS terminal installer (dry_run={args.dry_run})")
     try:
         return TerminalInstaller(dry_run=args.dry_run, auto_yes=args.yes).run()

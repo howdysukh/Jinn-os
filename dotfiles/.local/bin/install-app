@@ -7,11 +7,12 @@ pkg=$(printf '' | rofi -dmenu -p 'Install package' -theme "$THEME_FILE" 2>/dev/n
 [ -n "$pkg" ] || exit 0
 
 if ! printf '%s' "$pkg" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9.+-]*$'; then
-    zenity --error --title="Install app" --text="Invalid package name." 2>/dev/null || true
+    printf 'Invalid package name.\n' | rofi -dmenu -p 'Install app' -theme "$THEME_FILE" >/dev/null 2>&1 || true
     exit 1
 fi
 
-zenity --question --title="Install app" --text="Install $pkg?" 2>/dev/null || exit 0
+answer=$(printf 'No\nYes\n' | rofi -dmenu -p "Install $pkg?" -theme "$THEME_FILE" 2>/dev/null) || exit 0
+[ "$answer" = 'Yes' ] || exit 0
 
 x-terminal-emulator -e bash -lc "sudo apt install '$pkg'; printf '\nDone. Press Enter to close.\n'; read -r" >/dev/null 2>&1 &
 exit 0

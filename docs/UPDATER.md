@@ -6,7 +6,9 @@ Jinn OS updates from **GitHub Releases only**. This keeps updates predictable an
 jinn update
 ```
 
-A user systemd timer can check for releases periodically. The timer is installed only if the user accepts it during installation.
+A user systemd timer checks for releases periodically. The installer places the
+unit and enables it offline via `timers.target.wants`, so it also works on a bare
+terminal install with no user bus available yet.
 
 ---
 
@@ -21,17 +23,19 @@ A user systemd timer can check for releases periodically. The timer is installed
 
 ## State
 
-Installer and updater state lives in:
+Installer state lives in:
 
 ```text
 ~/.local/state/jinn-os/
 ├── install.log
-├── installed-packages.json
-├── managed-files.json
+├── installed-files.sha256
 └── backups/
 ```
 
-`installed-packages.json` records which packages Jinn installed. `managed-files.json` records which files Jinn owns.
+Updater state lives in `~/.config/jinn-os/` (`root.path`, `updater.yml`,
+`current-theme`, `previous-session`) and may add `version` and `user-owned.txt`
+after the first update check. `installed-files.sha256` maps Jinn-managed files
+to their hashes.
 
 ---
 

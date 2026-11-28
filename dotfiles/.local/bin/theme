@@ -69,6 +69,8 @@ do_apply() {
     # Reload components that can hot-reload.
     i3-msg reload >/dev/null 2>&1 || true
     polybar-msg cmd restart >/dev/null 2>&1 || true
+    # A fresh Polybar takes over the systray; nm-applet must re-embed.
+    desktop-tray-applets >/dev/null 2>&1 || true
     # Kitty creates one socket per OS window; reload every live instance.
     for sock in "$RUNTIME"/desktop-kitty.sock-* "$RUNTIME"/desktop-kitty.sock; do
         [ -S "$sock" ] || continue

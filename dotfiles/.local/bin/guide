@@ -8,6 +8,10 @@ DOC=$(mktemp)
     printf '\n\n'
     cat "$HOME/README-DESKTOP.md" 2>/dev/null || true
 } > "$DOC"
-zenity --text-info --title="Guide" --width=780 --height=620 --filename="$DOC" 2>/dev/null || true
+if command -v kitty >/dev/null 2>&1; then
+    kitty --title 'Jinn Guide' -e less "$DOC" >/dev/null 2>&1 || true
+else
+    xmessage -file "$DOC" >/dev/null 2>&1 || true
+fi
 rm -f "$DOC"
 exit 0

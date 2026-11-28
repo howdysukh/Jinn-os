@@ -29,7 +29,7 @@ bindsym $mod+Return exec kitty
 bindsym $mod+d exec --no-startup-id rofi -show drun
 bindsym $mod+Shift+d exec --no-startup-id rofi -show run
 bindsym $mod+Tab exec --no-startup-id rofi -show window
-bindsym $mod+o exec --no-startup-id thunar
+bindsym $mod+o exec --no-startup-id pcmanfm
 bindsym $mod+b exec --no-startup-id chromium
 bindsym $mod+Shift+t exec --no-startup-id desktop-theme menu
 bindsym $mod+Shift+p exec --no-startup-id desktop-power-menu
@@ -39,14 +39,12 @@ bindsym $alt+v exec --no-startup-id desktop-clipboard-show
 bindsym $alt+n exec --no-startup-id desktop-dock-peek
 bindsym $mod+f exec fullscreen toggle
 bindsym $mod+space exec --no-startup-id start-menu
-bindsym $mod+Shift+s exec --no-startup-id settings
 
 # Super-key aliases for the most common actions
 bindsym $alt+Return exec kitty
 bindsym $alt+d exec --no-startup-id rofi -show drun
 bindsym $alt+Shift+t exec --no-startup-id theme-menu
 bindsym $alt+space exec --no-startup-id start-menu
-bindsym $alt+Shift+s exec --no-startup-id settings
 
 # ---- Screenshots --------------------------------------------------------
 bindsym Print exec --no-startup-id desktop-screenshot
@@ -170,9 +168,10 @@ exec --no-startup-id polybar desktop
 exec --no-startup-id picom --config {{JINN_HOME}}/.config/picom/picom.conf -b
 exec --no-startup-id dunst
 exec_always --no-startup-id desktop-controls-daemon --daemon
-exec_always --no-startup-id desktop-gestures
-exec --no-startup-id nm-applet
 exec --no-startup-id xfsettingsd
+exec_always --no-startup-id desktop-gestures
+exec --no-startup-id desktop-tap-to-click
+exec --no-startup-id desktop-tray-applets
 exec --no-startup-id system-widget
 exec --no-startup-id xss-lock --transfer-sleep-lock -- desktop-lock --nofork
 exec --no-startup-id xset s 300 dpms 600 900 1200

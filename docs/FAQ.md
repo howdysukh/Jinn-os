@@ -2,28 +2,51 @@
 
 ## Is Jinn OS a Linux distribution?
 
-Not yet. Today it is a dotfiles distribution plus a GTK installer for Debian 13. A bootable ISO may come later.
+Not yet. Today it is a dotfiles/shell layer plus a GTK or terminal installer for
+Debian 13. A bootable ISO may come later. We recommend installing Debian on
+bare metal first, then running Jinn; no OS is installed by Jinn.
 
 ## Does the installer wipe my disk?
 
-No, not in normal mode. Disk tools are in Advanced only and need a red warning line to be ticked. See [DISK_SAFETY.md](DISK_SAFETY.md).
+No. Jinn never formats, resizes or mounts disks and never installs a base
+system. It only installs Debian packages, places dotfiles and registers a login
+session.
 
 ## Why Firefox ESR by default?
 
-It was the selected default in the locked installer requirements. Chromium remains available as an optional checkbox for passkeys and compatibility.
+Firefox ESR was the selected default. Chromium remains available as an optional
+checkbox for passkeys and compatibility.
 
 ## Can I use Niri?
 
-It appears under Advanced Options in v1, but Debian 13 does not package it. Jinn will show a clear note and skip it rather than fail the whole install. The standard desktop remains X11/i3.
+Not in this version. Jinn ships the X11/i3 shell only. Niri is not packaged in
+Debian 13, so the old Advanced option was removed to keep the install focused
+on the desktop that is actually supported.
 
 ## Can I install arbitrary packages?
 
-Yes. Enter a Debian package name in the installer. Jinn validates it with `apt-cache`, shows the description and dependencies, then installs it after confirmation.
+Yes. Enter a Debian package name in the installer. Jinn validates it with
+`apt-cache`, shows the description and dependencies, then installs it after
+confirmation.
 
-## Will updates overwrite my dotfile edits?
+## Why does the login menu still show XFCE and i3?
 
-No. Jinn backs up edited files, writes new versions beside them and defaults to keeping your version. See [UPDATER.md](UPDATER.md).
+It shouldn't after a fresh install. The installer points LightDM at a private
+sessions directory containing only `jinn.desktop`, sets `user-session=jinn`,
+and moves distro session files to `/var/lib/jinn-os/disabled-sessions`.
+If you installed an older revision or skipped the privileged step, run:
 
-## Can I publish my own theme?
+```bash
+sudo -v
+./scripts/repair.sh
+```
 
-Yes. Use the [theme format](../themes/THEME_FORMAT.md), publish it in your own GitHub repo and users can install it with `jinn theme install <url>`.
+Then log out and back in. `./uninstall.sh` restores the previous session.
+
+## What if another desktop such as XFCE is already installed?
+
+Advanced detects it. Removal is opt-in: Jinn backs up the identified user
+configuration and, if you confirm, purges only an allowlisted set of desktop
+meta packages (without `autoremove`). Packages Jinn itself needs, such as
+`nm-applet`, PCManFM, LightDM, Polybar support, fonts and the GIR/DBus packages,
+are kept.

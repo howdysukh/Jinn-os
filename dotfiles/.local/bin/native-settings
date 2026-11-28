@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Open a generic native settings manager that applies changes live under i3.
+set -u
+export PATH="$HOME/.local/bin:$PATH"
+
+# xfsettingsd applies XSettings/GTK changes while the manager is open. i3 starts
+# it at login, but start it here too for sessions that were already running.
+if command -v xfsettingsd >/dev/null 2>&1 \
+    && ! pgrep -u "$(id -u)" -x xfsettingsd >/dev/null 2>&1; then
+    setsid xfsettingsd >/dev/null 2>&1 </dev/null &
+fi
+
+if command -v xfce4-settings-manager >/dev/null 2>&1; then
+    exec xfce4-settings-manager "$@"
+fi
+
+if command -v gnome-control-center >/dev/null 2>&1; then
+    exec gnome-control-center "$@"
+fi
+
+if command -v rofi >/dev/null 2>&1; then
+    rofi -e 'No settings manager is installed. Run the Jinn installer again.' || true
+fi
+exit 1

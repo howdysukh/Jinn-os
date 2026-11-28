@@ -17,7 +17,7 @@ Usage: ./install.sh [options]
 Options:
   --cli       Terminal installer. Works without a desktop.
   --gui       Graphical installer. Needs an X11 session.
-  --dry-run   Simulate package actions. Handy for testing.
+  --dry-run   Simulate everything. Installs no packages and writes no files.
   -h, --help  Show this help.
 
 If you do not choose, the installer asks you first.
@@ -67,7 +67,9 @@ else
   command -v sudo >/dev/null 2>&1 || die "sudo is required for apt package installation."
   run_as=()
   sudo_cmd=(sudo)
-  "${sudo_cmd[@]}" -v || die "sudo authentication failed."
+  if (( dry_run == 0 )); then
+    "${sudo_cmd[@]}" -v || die "sudo authentication failed."
+  fi
 fi
 
 if [[ -z "$mode" ]]; then
@@ -108,6 +110,9 @@ for pkg in "${required_packages[@]}"; do
 done
 
 if (( ${#missing[@]} > 0 )); then
+  if (( dry_run )); then
+    die "TEST MODE installs nothing, but installer dependencies are missing (${missing[*]}). Run a real install once or install them manually."
+  fi
   log "Installing installer dependencies: ${missing[*]}"
   "${sudo_cmd[@]}" apt-get update
   "${sudo_cmd[@]}" env \

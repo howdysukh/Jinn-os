@@ -7,16 +7,16 @@ non-root user.
 - tty1 autologin (systemd getty drop-in) → `.profile` → `startx` → `~/.xinitrc` → **desktop-boot-animation** (penguin glyph splash) → **i3**
 - **Polybar 3.7** status bar with `internal/tray`, Font Awesome icons and the clock as the last/far-right module; no CPU/RAM, no SSID, no top-bar window buttons
 - **Start menu** on the top-left bar icon (also `Alt+Space`): a lightweight Rofi menu, styled like the theme picker, with apps, settings, themes, a dark-mode toggle and power
-- **Browser**: Chromium is the default browser, follows the desktop dark-mode toggle and is tuned for the low-power CPU with fewer renderer processes and reduced background work
-- **Dark mode** (`darkmode {on|off|toggle|status}`): switches GTK 3/4, XFCE xsettings, GNOME-style apps and Chromium; the Start menu item toggles it instantly
-- **Settings** (`Alt+Shift+S`): third-party XFCE Settings Manager (appearance, display, mouse/touchpad, keyboard, sound, power, session, panel, default apps and more); `xfsettingsd` applies changes live, Wi‑Fi remains managed by `nm-applet`
-- **Cursor**: macOS cursor theme from `ful1e5/apple_cursor`, set as the default for X11, GTK and GNOME-style apps
-- **Touchpad gestures**: configurable 3/4-finger swipes, pinch and hold actions via `libinput`; edit from Settings → Touchpad Gestures or `gesture-settings`
+- **Browser**: Firefox ESR is the default. Chromium is optional, follows the desktop dark-mode toggle via its tuned launcher, and is adjusted for the low-power CPU with fewer renderer processes and reduced background work
+- **Dark mode** (`darkmode {on|off|toggle|status}`): switches GTK 3/4, GNOME-style apps and Chromium; the Start menu item toggles it instantly. `xfsettingsd` keeps XSettings live for the native settings app.
+- **Settings**: Start → Settings includes **Settings app**, which opens the generic `xfce4-settings-manager` (with `xfsettingsd`) for mouse, keyboard, display and appearance controls. Theme changes still flow through `desktop-theme`; Wi‑Fi stays with `nm-applet`.
+- **Cursor**: bundled macOS cursor theme from `ful1e5/apple_cursor`, set as the default for X11, GTK and GNOME-style apps
+- **Touchpad gestures**: configurable 3/4-finger swipes, pinch and hold actions via `libinput`; no longer listed in the menu. Edit `~/.config/desktop/gestures.conf` or run `gesture-settings` directly; the daemon reloads the file automatically.
 - **System widget**: a theme-aware CPU/RAM/disk monitor drawn on the desktop layer, below windows and above the wallpaper
 - **desktop-shell-ui**, one persistent GTK process owning the active-window hover controls, minimised-window dock, `Super+V` clipboard card, battery/Wi-Fi/volume/brightness/power hover cards, clock tooltip and centered power menu; managed by user systemd `shell-ui.service` with automatic restart, controlled by the `shellui` command; the Wi-Fi card is informational only, with `nm-applet` still owning the icon and click menu
 - **desktop-controls / desktop-controls-daemon**, instant socket client plus one resident GTK process with prebuilt volume/brightness popups; calendar/clipboard are created on first use
 - **Dunst** notifications, **Picom** compositor (fades + soft shadows, no blur), **Rofi** launcher
-- **Kitty** terminal with a frosted translucent background, a theme-coloured prompt and a compact `fastfetch` summary on startup; **Thunar** file manager, **feh** wallpaper
+- **Kitty** terminal with a frosted translucent background, a theme-coloured prompt and a compact `fastfetch` summary on startup; **PCManFM** file manager, **feh** wallpaper
 - **PipeWire + WirePlumber + pipewire-pulse** audio, ALSA utils for controls/testing
 - **xss-lock/i3lock** screen locking, **nm-applet** in the Polybar tray
 - Window controls call `desktop-windowctl`, which uses i3-native `floating` and `scratchpad` commands so tiling keeps working
@@ -65,7 +65,7 @@ Templates are in `~/.local/share/desktop-themes/templates/`; generators are
 - `desktop-*` names in `~/.local/bin` are compatibility links to the same tools
 - `~/.local/share/desktop-themes/themes/<theme>/wallpapers/` (all user wallpapers; `wallpaper.png` is the active desktop image, `lock.jpg` is that theme's lock-screen image)
 - `~/.local/share/desktop-themes/generate-lock.py` (renders the themed i3lock background into `$XDG_RUNTIME_DIR/desktop-lock.png`)
-- `/etc/X11/xorg.conf.d/40-touchpad.conf` (tap-to-click, natural scrolling)
+- `~/.local/bin/desktop-tap-to-click` (alias `tap-to-click`), launched from i3 startup to enable libinput tapping without using Sway-only config syntax
 - `/etc/X11/xorg.conf.d/20-intel-tearfree.conf` (TearFree)
 - `/etc/udev/rules.d/90-backlight-video.rules` (brightness for group `video`)
 - `/etc/systemd/system/getty@tty1.service.d/autologin.conf`

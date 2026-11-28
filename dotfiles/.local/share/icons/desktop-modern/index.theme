@@ -3,7 +3,7 @@ Name=Desktop Modern
 Comment=Modern WiFi icons for the Desktop desktop
 Inherits=Adwaita
 
-Directories=status/symbolic,apps/48
+Directories=status/symbolic,apps/22,apps/scalable,apps/48
 
 [status/symbolic]
 Size=16
@@ -11,6 +11,18 @@ Type=Scalable
 MinSize=8
 MaxSize=512
 Context=Status
+
+[apps/22]
+Size=22
+Type=Fixed
+Context=Applications
+
+[apps/scalable]
+Size=16
+Type=Scalable
+MinSize=8
+MaxSize=512
+Context=Applications
 
 [apps/48]
 Size=48

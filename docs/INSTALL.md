@@ -1,8 +1,12 @@
 # Installing Jinn OS
 
-Jinn OS is currently a runtime desktop installer for Debian 13. It assumes Debian is already installed and configures the latest Jinn desktop for the current logged-in user.
+Jinn OS is a runtime desktop/dotfiles layer for Debian 13. It assumes Debian is
+already installed and configures the current desktop to look and behave like
+the Jinn desktop. **It never installs another operating system.**
 
-The same installer can run from a live Debian session, in GTK or terminal mode. There is no bespoke Jinn ISO image yet.
+A normal Debian installation on bare metal is the recommended base. The same
+installer also runs from a live Debian session, in GTK or terminal mode. There
+is no bespoke Jinn ISO image.
 
 ---
 
@@ -14,7 +18,8 @@ The same installer can run from a live Debian session, in GTK or terminal mode. 
 - An X11 session for the graphical installer, or no desktop at all for the terminal installer
 - A display resolution around 1366×768 is the design target, but the desktop scales to other sizes
 
-Jinn installs the complete desktop packages and dotfiles. On a bare machine it can do this from the terminal installer.
+Jinn installs the desktop packages and dotfiles. On a bare machine it can do
+this from the terminal installer.
 
 ---
 
@@ -42,7 +47,23 @@ You can skip the question with `--gui` or `--cli`.
 3. Launch the chosen installer as the invoking user.
 4. Leave the user's existing files alone unless the installer explicitly says otherwise.
 
-Normal mode **never** formats, resizes or mounts disks.
+Jinn **never formats, resizes or mounts disks**. It only adds packages,
+dotfiles, launchers and a login session on top of the Debian system you already
+have.
+
+The install also registers Jinn OS as the single login session: `~/.dmrc` is
+set to `jinn`, a LightDM drop-in points the greeter at a private sessions
+directory containing only Jinn OS and pins both `user-session` and
+`autologin-session` to `jinn` (needed on Debian-based live systems that choose
+their own autologin session). Distro session entries are moved to
+`/var/lib/jinn-os/disabled-sessions`. `./uninstall.sh` restores them. On an
+already-installed machine, `./scripts/repair.sh` applies just this part plus a
+fresh copy of the bundled dotfiles. XFCE packages are not installed by Jinn.
+
+The install also installs a NetworkManager drop-in so Wi-Fi is managed by
+NetworkManager. If Debian's `/etc/network/interfaces` still lists the wireless
+interface, run `sudo ./scripts/fix-wifi.sh` once from the repo; it backs up the
+file before changing it and `./uninstall.sh` restores that backup.
 
 ---
 
@@ -73,9 +94,11 @@ Shows the essential components that are always installed:
 
 ### Applications
 
-- **Thunar** is preselected. The installer asks before replacing it.
+- **PCManFM** is preselected as the file manager.
 - **Firefox ESR** is the default browser.
-- **Chromium** is an optional checkbox for passkeys and compatibility.
+- **Chromium** is an optional additive choice for passkeys and compatibility.
+- **xfce4-settings-manager** is installed only as the generic Settings app for
+  Start → Settings; it does not install an XFCE login session.
 
 ### Additional packages
 
@@ -83,25 +106,16 @@ The user can enter Debian package names. Each name is checked with `apt-cache` b
 
 ### Advanced
 
-- Niri (Wayland alternative session, skipped if Debian does not package it)
-- Non-free firmware choice
-- Disk cards: Erase, Dual-boot, Manual partitioning
+- Non-free firmware choice (off by default)
+- Detection and optional removal of another desktop already on the machine.
+  Its user configuration is backed up to `~/.local/state/jinn-os/backups/` and
+  its allowlisted meta packages are purged without `autoremove`.
+- Disks are never touched; Jinn installs no OS.
 
 ### Summary
 
-Shows actual package count, estimated download size, disk requirement and any major dependency changes before proceeding.
-
----
-
-## Disk modes
-
-Disk tools are only in **Advanced**. Read [DISK_SAFETY.md](DISK_SAFETY.md) before using them.
-
-The installer refuses destructive operations when:
-
-- the target is the running root filesystem and the installer is not running from live media,
-- the target is mounted,
-- the red acknowledgement was not ticked.
+Shows the actual package list, browser, file manager and cleanup choice before
+proceeding.
 
 ---
 
@@ -111,6 +125,10 @@ The installer refuses destructive operations when:
 ./uninstall.sh
 ```
 
-The uninstaller removes only files listed in the Jinn managed-file manifest. It never removes independently installed user packages.
+The uninstaller removes only files listed in the Jinn managed-file manifest. It
+never removes independently installed user packages. It restores the previous
+login session and the distro session files that were moved aside, and removes
+the Jinn NetworkManager drop-in.
 
-Backups are written to `~/.local/state/jinn-os/backups/` before removal.
+Removed dotfiles are backed up under
+`~/.local/state/jinn-os/uninstall-backups/<timestamp>/` first.

@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
+import tarfile
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
@@ -22,6 +24,7 @@ from .paths import (
     config_dir,
     data_dir,
     home,
+    no_write_logging,
     repo_root,
     state_dir,
     systemd_user_dir,
@@ -51,7 +54,7 @@ raise SystemExit(main(sys.argv[1:]))
 
 DARK_MODE_WRAPPER = """#!/usr/bin/env bash
 # Jinn OS dark-mode toggle. Delegates to the bundled desktop command so GTK,
-# XFCE, GNOME-style apps and Chromium all follow the same state file.
+# GNOME-style apps and Chromium all follow the same state file.
 set -euo pipefail
 exec "$HOME/.local/bin/darkmode" "${1:-toggle}"
 """
@@ -123,6 +126,36 @@ TryExec=/usr/local/bin/jinn-session
 DesktopNames=i3
 """
 
+JINN_SESSION_NAME = "jinn"
+JINN_SESSIONS_DIR = Path("/usr/local/share/jinn-os/sessions")
+LIGHTDM_DROPIN = Path("/etc/lightdm/lightdm.conf.d/50-jinn-os.conf")
+NM_DROPIN = Path("/etc/NetworkManager/conf.d/50-jinn-network.conf")
+NM_DROPIN_CONTENT = """# Managed by Jinn OS
+# Debian's ifupdown plugin leaves interfaces listed in /etc/network/interfaces
+# unmanaged by default. Jinn owns Wi-Fi, so let NetworkManager manage it.
+[ifupdown]
+managed=true
+"""
+LIGHTDM_DROPIN_CONTENT = """# Managed by Jinn OS
+# Show one login session only: the riced Jinn desktop.
+[LightDM]
+sessions-directory=/usr/local/share/jinn-os/sessions
+
+[Seat:*]
+user-session=jinn
+autologin-session=jinn
+"""
+PREVIOUS_SESSION_FILE = "previous-session"
+DISABLED_SESSIONS_DIR = Path("/var/lib/jinn-os/disabled-sessions")
+FOREIGN_SESSIONS = (
+    Path("/usr/share/xsessions/xfce.desktop"),
+    Path("/usr/share/xsessions/xfce-wayland.desktop"),
+    Path("/usr/share/xsessions/i3.desktop"),
+    Path("/usr/share/xsessions/i3-with-shmlog.desktop"),
+    Path("/usr/share/xsessions/lightdm-xsession.desktop"),
+    Path("/usr/share/wayland-sessions/xfce-wayland.desktop"),
+)
+
 
 def _emit(message: str, log_fn: LogFn | None) -> None:
     log(message)
@@ -136,21 +169,26 @@ def _privileged_prefix() -> list[str]:
 
 def _install_system_file(
     destination: Path, content: str, mode: int, log_fn: LogFn | None
-) -> None:
-    """Install one Jinn-managed system file without overwriting foreign files."""
+) -> bool:
+    """Install one Jinn-managed system file without overwriting foreign files.
+
+    Returns True when the desired file is present (either newly installed or
+    already identical), so callers can avoid disabling other login sessions
+    unless the Jinn session is actually ready.
+    """
     marker = "# Managed by Jinn OS"
     if destination.is_file():
         try:
             current = destination.read_text(encoding="utf-8")
         except OSError as exc:
             _emit(f"SKIP: cannot read {destination}: {exc}", log_fn)
-            return
+            return False
         if marker not in current:
             _emit(f"SKIP: {destination} is not managed by Jinn OS", log_fn)
-            return
+            return False
         if current == content:
             _emit(f"Unchanged: {destination}", log_fn)
-            return
+            return True
 
     temporary = Path("/tmp") / f"jinn-system-{destination.name}-{os.getpid()}.tmp"
     temporary.write_text(content, encoding="utf-8")
@@ -168,23 +206,191 @@ def _install_system_file(
         result = run(argv, check=False, timeout=30)
         if result.returncode != 0:
             _emit(f"SKIP: could not install {destination}: sudo was unavailable", log_fn)
-        else:
-            _emit(f"Installed {destination}", log_fn)
+            return False
+        _emit(f"Installed {destination}", log_fn)
+        return True
     finally:
         temporary.unlink(missing_ok=True)
 
 
 def install_session_files(*, dry_run: bool = False, log_fn: LogFn | None = None) -> None:
-    """Register the Jinn desktop with the display manager."""
+    """Register Jinn OS and make it the only session at the login screen.
+
+    LightDM is pointed at a private sessions directory that contains just
+    ``jinn.desktop``. Distribution entries such as XFCE and i3 stay on disk
+    (so package upgrades and uninstalls remain safe) but are no longer shown
+    in the session menu. ``user-session`` provides the same default for users
+    without a ``.dmrc``.
+    """
     targets = (
         (Path("/usr/local/bin/jinn-session"), JINN_SESSION_SCRIPT, 0o755),
         (Path("/usr/share/xsessions/jinn.desktop"), JINN_SESSION_DESKTOP, 0o644),
+        (JINN_SESSIONS_DIR / "jinn.desktop", JINN_SESSION_DESKTOP, 0o644),
+        # Install the drop-in last: if any earlier file fails, the user keeps
+        # the old login menu instead of being left with no visible session.
+        (LIGHTDM_DROPIN, LIGHTDM_DROPIN_CONTENT, 0o644),
     )
+    installed_all = True
     for destination, content, mode in targets:
         if dry_run:
             _emit(f"DRY RUN: would install session file {destination}", log_fn)
             continue
-        _install_system_file(destination, content, mode, log_fn)
+        installed_all = (
+            _install_system_file(destination, content, mode, log_fn) and installed_all
+        )
+    if not installed_all:
+        _emit(
+            "SKIP: hiding other sessions because the Jinn session is not ready; "
+            "run scripts/repair.sh with sudo once permissions are available.",
+            log_fn,
+        )
+        return
+    disable_foreign_sessions(dry_run=dry_run, log_fn=log_fn)
+
+
+def enable_network_manager(*, dry_run: bool = False, log_fn: LogFn | None = None) -> None:
+    """Let NetworkManager control Wi-Fi instead of Debian's ifupdown plugin."""
+    if dry_run:
+        _emit(f"DRY RUN: would install {NM_DROPIN}", log_fn)
+        return
+    before = None
+    if NM_DROPIN.is_file():
+        try:
+            before = NM_DROPIN.read_text(encoding="utf-8")
+        except OSError:
+            before = None
+    _install_system_file(NM_DROPIN, NM_DROPIN_CONTENT, 0o644, log_fn)
+    after = NM_DROPIN.read_text(encoding="utf-8") if NM_DROPIN.is_file() else None
+    if after != before:
+        prefix = _privileged_prefix()
+        try:
+            result = run(
+                [*prefix, "systemctl", "restart", "NetworkManager"],
+                check=False,
+                timeout=30,
+            )
+        except OSError as exc:
+            _emit(f"SKIP: could not restart NetworkManager: {exc}", log_fn)
+        else:
+            if result.returncode == 0:
+                _emit("Restarted NetworkManager so Wi-Fi is managed.", log_fn)
+            else:
+                _emit("SKIP: could not restart NetworkManager (sudo unavailable)", log_fn)
+
+
+def disable_foreign_sessions(*, dry_run: bool = False, log_fn: LogFn | None = None) -> None:
+    """Move distro session entries aside so only Jinn OS remains.
+
+    The files are kept in ``/var/lib/jinn-os/disabled-sessions`` and restored
+    by the uninstaller; nothing is permanently deleted.
+    """
+    prefix = _privileged_prefix()
+    for source in FOREIGN_SESSIONS:
+        if not source.is_file():
+            continue
+        destination = DISABLED_SESSIONS_DIR / f"{source.parent.name}-{source.name}"
+        if dry_run:
+            _emit(f"DRY RUN: would disable session {source}", log_fn)
+            continue
+        for argv in (
+            [*prefix, "install", "-d", "-m", "755", str(DISABLED_SESSIONS_DIR)],
+            [*prefix, "mv", "-f", str(source), str(destination)],
+        ):
+            try:
+                result = run(argv, check=False, timeout=30)
+            except OSError as exc:
+                _emit(f"SKIP: could not disable {source}: {exc}", log_fn)
+                break
+            if result.returncode != 0:
+                _emit(f"SKIP: could not disable {source} (sudo unavailable)", log_fn)
+                break
+        else:
+            _emit(f"Disabled session {source} -> {destination}", log_fn)
+
+
+def _session_from_dmrc(text: str) -> str:
+    """Return the Session value from a ``.dmrc`` file, if present."""
+    in_desktop = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_desktop = stripped == "[Desktop]"
+            continue
+        if in_desktop and stripped.lower().startswith("session="):
+            return stripped.split("=", 1)[1].strip()
+    return ""
+
+
+def _dmrc_with_jinn(text: str) -> str:
+    """Set ``Session=jinn`` in a .dmrc while keeping all other settings."""
+    lines = text.splitlines()
+    result: list[str] = []
+    in_desktop = False
+    patched = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_desktop and not patched:
+                result.append(f"Session={JINN_SESSION_NAME}")
+                patched = True
+            in_desktop = stripped == "[Desktop]"
+            result.append(line)
+            continue
+        if in_desktop and stripped.lower().startswith("session="):
+            result.append(f"Session={JINN_SESSION_NAME}")
+            patched = True
+            continue
+        result.append(line)
+    if in_desktop and not patched:
+        result.append(f"Session={JINN_SESSION_NAME}")
+        patched = True
+    if not patched:
+        if result and result[-1]:
+            result.append("")
+        result.extend(("[Desktop]", f"Session={JINN_SESSION_NAME}"))
+    return "\n".join(result).rstrip() + "\n"
+
+
+def set_default_session(*, dry_run: bool = False, log_fn: LogFn | None = None) -> None:
+    """Point this user's login at Jinn OS via ``~/.dmrc``.
+
+    The previous session is saved once so the uninstaller can put it back.
+    """
+    dmrc = home() / ".dmrc"
+    previous_file = config_dir() / PREVIOUS_SESSION_FILE
+    original = dmrc.read_text(encoding="utf-8") if dmrc.is_file() else ""
+    updated = _dmrc_with_jinn(original)
+    if original == updated and dmrc.is_file():
+        _emit(f"Unchanged: {dmrc}", log_fn)
+    elif dry_run:
+        _emit(f"DRY RUN: would set Session={JINN_SESSION_NAME} in {dmrc}", log_fn)
+    else:
+        if dmrc.is_file():
+            backup = _backup_existing(dmrc, datetime.now().astimezone().strftime("%Y%m%dT%H%M%S"))
+            _emit(f"Backed up {dmrc} to {backup}", log_fn)
+        atomic_write(dmrc, updated)
+        _emit(f"Set default session to Jinn OS in {dmrc}", log_fn)
+
+    previous = _session_from_dmrc(original)
+    record = (
+        previous
+        if previous and previous.lower() != JINN_SESSION_NAME
+        else "__none__"
+    )
+    marked = (
+        previous_file.read_text(encoding="utf-8").strip()
+        if previous_file.exists()
+        else None
+    )
+    if dry_run:
+        _emit(f"DRY RUN: would remember previous session in {previous_file}", log_fn)
+    elif marked != record:
+        previous_file.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(previous_file, record + "\n")
+        if record == "__none__":
+            _emit("Recorded that no foreign login session needs restoring.", log_fn)
+        else:
+            _emit(f"Remembered previous session '{previous}'", log_fn)
 
 
 def _write_script(name: str, content: str, dry_run: bool, log_fn: LogFn | None) -> Path:
@@ -222,9 +428,10 @@ def _backup_existing(path: Path, stamp: str) -> Path:
 def install_dotfiles(*, dry_run: bool = False, log_fn: LogFn | None = None) -> list[Path]:
     """Copy the bundled dotfiles tree into the target user's home.
 
-    Existing files are backed up before replacement; user data outside the
-    bundled tree is never touched. Symlinks stay symlinks and portable home
-    tokens are rendered per destination file.
+    Files that already match the bundled copy (after token rendering) are
+    left alone. Existing files that differ are backed up before replacement;
+    user data outside the bundled tree is never touched. Symlinks stay
+    symlinks and portable home tokens are rendered per destination file.
     """
     source = repo_root() / "dotfiles"
     if not source.is_dir():
@@ -248,6 +455,9 @@ def install_dotfiles(*, dry_run: bool = False, log_fn: LogFn | None = None) -> l
 
         if item.is_symlink():
             target = render_text(os.readlink(item), destination)
+            if destination.is_symlink() and os.readlink(destination) == target:
+                managed.append(destination)
+                continue
             if dry_run:
                 _emit(f"DRY RUN: would link {destination} -> {target}", log_fn)
             else:
@@ -271,6 +481,19 @@ def install_dotfiles(*, dry_run: bool = False, log_fn: LogFn | None = None) -> l
         except UnicodeDecodeError:
             content = None
 
+        rendered_bytes = (
+            render_text(content, destination).encode("utf-8")
+            if content is not None
+            else item.read_bytes()
+        )
+        if (
+            destination.is_file()
+            and not destination.is_symlink()
+            and destination.read_bytes() == rendered_bytes
+        ):
+            managed.append(destination)
+            continue
+
         if dry_run:
             _emit(f"DRY RUN: would write {destination}", log_fn)
         else:
@@ -292,8 +515,126 @@ def install_dotfiles(*, dry_run: bool = False, log_fn: LogFn | None = None) -> l
                 )
         managed.append(destination)
 
-    _emit(f"Installed bundled dotfiles from {source} ({len(managed)} paths)", log_fn)
+    if dry_run:
+        _emit(f"DRY RUN: would install bundled dotfiles from {source} ({len(managed)} paths)", log_fn)
+    else:
+        _emit(f"Installed bundled dotfiles from {source} ({len(managed)} paths)", log_fn)
     return managed
+
+
+def _read_palette(path: Path) -> dict[str, str]:
+    """Read the simple ``KEY="value"`` palette files used by desktop themes."""
+    palette: dict[str, str] = {}
+    pattern = re.compile(r'^([A-Z][A-Z0-9_]*)\s*=\s*["\']?([^"\'\s]+)["\']?\s*$')
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = pattern.match(line.strip())
+        if match:
+            palette[match.group(1)] = match.group(2)
+    return palette
+
+
+def render_i3_config(*, dry_run: bool = False, log_fn: LogFn | None = None) -> bool:
+    """Render ``config.tmpl`` into the live i3 config for the active theme.
+
+    The theme switcher normally does this at i3 startup, but i3 cannot start a
+    rice config until one exists. Rendering it here breaks that chicken-and-egg
+    problem so the bar, compositor, wallpaper and theme are present on the very
+    first login.
+    """
+    theme_root = home() / ".local" / "share" / "desktop-themes"
+    template = home() / ".config" / "i3" / "config.tmpl"
+    destination = home() / ".config" / "i3" / "config"
+    if not template.is_file():
+        _emit(f"SKIP: no i3 template at {template}", log_fn)
+        return False
+
+    current = theme_root / "current"
+    theme = current.read_text(encoding="utf-8").strip() if current.is_file() else "minimal-dark"
+    palette_file = theme_root / "themes" / theme / "i3.conf"
+    if not palette_file.is_file():
+        theme = "minimal-dark"
+        palette_file = theme_root / "themes" / theme / "i3.conf"
+    if not palette_file.is_file():
+        _emit(f"SKIP: no theme palette found for {theme}", log_fn)
+        return False
+
+    palette = _read_palette(palette_file)
+    rendered = re.sub(
+        r"__([A-Z][A-Z0-9_]*)__",
+        lambda match: palette.get(match.group(1), match.group(0)),
+        template.read_text(encoding="utf-8"),
+    )
+    rendered = render_text(rendered, destination)
+    leftovers = set(re.findall(r"__[A-Z][A-Z0-9_]*__", rendered))
+    if leftovers:
+        _emit(f"NOTE: unrendered i3 placeholders: {', '.join(sorted(leftovers))}", log_fn)
+
+    if destination.is_file() and not destination.is_symlink() and destination.read_text(encoding="utf-8") == rendered:
+        _emit(f"Unchanged: {destination}", log_fn)
+        return False
+    if dry_run:
+        _emit(f"DRY RUN: would render i3 config for theme {theme} at {destination}", log_fn)
+        return True
+
+    if destination.is_symlink() or destination.exists():
+        backup = _backup_existing(destination, datetime.now().astimezone().strftime("%Y%m%dT%H%M%S"))
+        _emit(f"Backed up {destination} to {backup}", log_fn)
+        if destination.is_dir() and not destination.is_symlink():
+            shutil.rmtree(destination)
+        else:
+            destination.unlink()
+    atomic_write(destination, rendered)
+    _emit(f"Rendered i3 config for theme {theme} at {destination}", log_fn)
+    return True
+
+
+def install_cursor_theme(*, dry_run: bool = False, log_fn: LogFn | None = None) -> bool:
+    """Install the bundled macOS cursor theme into the target user's home."""
+    archive = repo_root() / "assets" / "macOS-cursors.tar.xz"
+    icons = home() / ".local" / "share" / "icons"
+    theme = icons / "macOS"
+    if not archive.is_file():
+        _emit(f"SKIP: cursor theme archive not found at {archive}", log_fn)
+        return False
+    if theme.is_dir() and (theme / "cursors").is_dir():
+        _emit(f"Unchanged: {theme}", log_fn)
+    elif dry_run:
+        _emit(f"DRY RUN: would extract cursor theme to {theme}", log_fn)
+    else:
+        theme.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive, mode="r:xz") as bundle:
+            members = []
+            for member in bundle.getmembers():
+                name = member.name[2:] if member.name.startswith("./") else member.name
+                parts = Path(name).parts
+                if not parts or parts[0] != "macOS" or ".." in parts or name.startswith("/"):
+                    continue
+                member.name = name
+                members.append(member)
+            try:
+                bundle.extractall(path=icons, members=members, filter="data")
+            except TypeError:  # Python < 3.12 has no extraction filter
+                bundle.extractall(path=icons, members=members)
+        _emit(f"Installed macOS cursor theme at {theme}", log_fn)
+
+    link = home() / ".icons" / "macOS"
+    target = "../.local/share/icons/macOS"
+    if link.is_symlink() and os.readlink(link) == target:
+        return True
+    if dry_run:
+        _emit(f"DRY RUN: would link {link} -> {target}", log_fn)
+        return True
+    if link.is_symlink() or link.exists():
+        backup = _backup_existing(link, datetime.now().astimezone().strftime("%Y%m%dT%H%M%S"))
+        _emit(f"Backed up {link} to {backup}", log_fn)
+        if link.is_dir() and not link.is_symlink():
+            shutil.rmtree(link)
+        else:
+            link.unlink()
+    link.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(target, link)
+    _emit(f"Linked {link} -> {target}", log_fn)
+    return True
 
 
 def _copy_component(source: Path, destination: Path, dry_run: bool, log_fn: LogFn | None) -> None:
@@ -344,15 +685,26 @@ def _record_manifest(paths: Iterable[Path], dry_run: bool, log_fn: LogFn | None)
     root = home()
     seen: set[Path] = set()
     for path in paths:
-        for candidate in ([path] if path.is_file() else path.rglob("*")):
-            if candidate.is_symlink() or not candidate.is_file() or candidate in seen:
+        candidates = [path] if (path.is_file() or path.is_symlink()) else path.rglob("*")
+        for candidate in candidates:
+            if candidate in seen:
                 continue
             seen.add(candidate)
-            digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
-            try:
-                relative = candidate.resolve().relative_to(root)
-            except ValueError:
-                relative = candidate
+            if candidate.is_symlink():
+                # Record links too: uninstall.sh removes anything listed here.
+                digest = hashlib.sha256(os.readlink(candidate).encode("utf-8")).hexdigest()
+                try:
+                    relative = candidate.relative_to(root)
+                except ValueError:
+                    relative = candidate
+            elif candidate.is_file():
+                digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                try:
+                    relative = candidate.resolve().relative_to(root)
+                except ValueError:
+                    relative = candidate
+            else:
+                continue
             lines.append(f"{relative.as_posix()}\t{digest}")
     atomic_write(manifest, "\n".join(sorted(lines)) + "\n")
     _emit(f"Recorded {len(lines)} managed files in {manifest}", log_fn)
@@ -385,14 +737,44 @@ def install_user_files(
     manifests: Mapping[str, pkgmod.Manifest] | None = None,
     log_fn: LogFn | None = None,
 ) -> None:
-    """Install all per-user Jinn OS files. Safe in dry-run mode."""
+    """Install all per-user Jinn OS files. Safe and read-only in dry-run mode."""
+    if dry_run:
+        with no_write_logging():
+            _install_user_files(
+                dry_run=True,
+                include_chromium=include_chromium,
+                manifests=manifests,
+                log_fn=log_fn,
+            )
+    else:
+        _install_user_files(
+            dry_run=False,
+            include_chromium=include_chromium,
+            manifests=manifests,
+            log_fn=log_fn,
+        )
+
+
+def _install_user_files(
+    *,
+    dry_run: bool,
+    include_chromium: bool,
+    manifests: Mapping[str, pkgmod.Manifest] | None,
+    log_fn: LogFn | None,
+) -> None:
     from .paths import ensure_dirs
 
-    ensure_dirs()
+    if not dry_run:
+        ensure_dirs()
     root = repo_root()
     managed: list[Path] = []
 
     managed.extend(install_dotfiles(dry_run=dry_run, log_fn=log_fn))
+    install_cursor_theme(dry_run=dry_run, log_fn=log_fn)
+    managed.append(home() / ".local" / "share" / "icons" / "macOS")
+    managed.append(home() / ".icons" / "macOS")
+    render_i3_config(dry_run=dry_run, log_fn=log_fn)
+    managed.append(home() / ".config" / "i3" / "config")
 
     if dry_run:
         _emit(f"DRY RUN: would record repository root in {config_dir() / 'root.path'}", log_fn)
@@ -410,23 +792,24 @@ def install_user_files(
                 updater_config,
                 render_text(updater_source.read_text(encoding="utf-8"), updater_config),
             )
+            managed.append(updater_config)
             _emit(f"Created {updater_config}", log_fn)
-        managed.append(updater_config)
 
     theme_state = config_dir() / "current-theme"
     if dry_run:
         _emit(f"DRY RUN: would ensure {theme_state}", log_fn)
     elif not theme_state.exists():
         atomic_write(theme_state, "default\n")
-    managed.append(theme_state)
+        managed.append(theme_state)
 
+    # Always install the tuned wrapper: the bundled desktop entry points at it
+    # even when Chromium itself is not selected.
     scripts: list[tuple[str, str]] = [
         ("jinn-update", JINN_UPDATE_LAUNCHER),
         ("jinn-dark-mode", DARK_MODE_WRAPPER),
         ("jinn-overlay", OVERLAY_WRAPPER),
+        ("jinn-chromium", CHROMIUM_WRAPPER),
     ]
-    if include_chromium:
-        scripts.append(("jinn-chromium", CHROMIUM_WRAPPER))
     for name, content in scripts:
         managed.append(_write_script(name, content, dry_run, log_fn))
 
@@ -472,6 +855,29 @@ def install_user_files(
             _emit(f"Installed unit {destination}", log_fn)
         managed.append(destination)
 
+    # Enable the units offline too. A bare CLI install has no user bus yet, so
+    # systemctl --user cannot create these wants links until after first login.
+    wants = (
+        (
+            systemd_user_dir() / "default.target.wants" / "jinn-overlay.service",
+            "../jinn-overlay.service",
+        ),
+        (
+            systemd_user_dir() / "timers.target.wants" / "jinn-update.timer",
+            "../jinn-update.timer",
+        ),
+    )
+    for link, target in wants:
+        if dry_run:
+            _emit(f"DRY RUN: would enable unit {link}", log_fn)
+            continue
+        if link.is_symlink() or link.exists():
+            continue
+        link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, link)
+        managed.append(link)
+        _emit(f"Enabled unit {link}", log_fn)
+
     if manifests:
         for manifest in manifests.values():
             for component in manifest.components:
@@ -488,5 +894,7 @@ def install_user_files(
                 managed.append(destination)
 
     install_session_files(dry_run=dry_run, log_fn=log_fn)
+    enable_network_manager(dry_run=dry_run, log_fn=log_fn)
+    set_default_session(dry_run=dry_run, log_fn=log_fn)
     _record_manifest(managed, dry_run, log_fn)
     _enable_user_units(dry_run, log_fn)

@@ -109,12 +109,14 @@ Do not add:
 
 - shell evaluation
 - hidden downloads
-- disk wiping in normal install
+- any OS/disk installer path
 - edits to other users’ homes
 - package removal on update
 - branding with hardware names
 
-If it can delete data, it stays in Advanced and must ask twice.
+If it can delete data, it must be opt-in, allowlisted, backed up, and explained
+before it runs. Jinn only configures dotfiles, packages and the login session on
+an existing Debian system.
 
 ---
 

@@ -9,10 +9,15 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Iterator
 
 APP_NAME = "jinn-os"
+
+_LOG_STATE = threading.local()
 
 
 def repo_root() -> Path:
@@ -71,10 +76,33 @@ def log_file() -> Path:
     return state_dir() / "install.log"
 
 
+def set_no_write_logging(enabled: bool) -> None:
+    """Keep installer messages off disk, for read-only dry runs."""
+    _LOG_STATE.no_write = bool(enabled)
+
+
+@contextmanager
+def no_write_logging() -> Iterator[None]:
+    """Temporarily route all installer log messages to stderr only."""
+    previous = getattr(_LOG_STATE, "no_write", False)
+    set_no_write_logging(True)
+    try:
+        yield
+    finally:
+        set_no_write_logging(previous)
+
+
 def log(message: str) -> None:
-    """Append a timestamped installer message to the user log."""
+    """Append a timestamped installer message to the user log.
+
+    Dry runs use stderr instead, so they never create the state directory or
+    the log file in the target home.
+    """
     stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
     line = f"[{stamp}] {message}\n"
+    if getattr(_LOG_STATE, "no_write", False):
+        print(f"[jinn-os] {message}", file=sys.stderr)
+        return
     try:
         path = log_file()
         path.parent.mkdir(parents=True, exist_ok=True)

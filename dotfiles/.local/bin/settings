@@ -1,5 +1,34 @@
 #!/usr/bin/env bash
-# Launch the third-party XFCE Settings Manager as the desktop user.
+# Jinn OS settings panel. Replaces the removed XFCE settings launcher with a
+# native Rofi menu that stays inside the rice.
 set -u
-export XDG_CURRENT_DESKTOP=XFCE
-exec xfce4-settings-manager "$@"
+export PATH="$HOME/.local/bin:$PATH"
+THEME="$HOME/.config/rofi/config.rasi"
+
+case "$(darkmode status 2>/dev/null || printf 'on\n')" in
+    off) dark_item='Dark mode: off' ;;
+    *)   dark_item='Dark mode: on' ;;
+esac
+
+items=(
+    'Themes'
+    "$dark_item"
+    'Wi-Fi & Network'
+    'Sound'
+    'Settings app'
+    'Reapply theme'
+    'Guide'
+)
+
+choice=$(printf '%s\n' "${items[@]}" | rofi -dmenu -p 'Settings' -theme "$THEME") || exit 0
+
+case "$choice" in
+    "${items[0]}") theme-menu ;;
+    "${items[1]}") darkmode toggle ;;
+    "${items[2]}") nm-connection-editor ;;
+    "${items[3]}") pavucontrol ;;
+    "${items[4]}") native-settings ;;
+    "${items[5]}") desktop-settings ;;
+    "${items[6]}") guide ;;
+esac
+exit 0

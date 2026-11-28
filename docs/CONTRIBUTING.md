@@ -25,7 +25,7 @@ jinn theme install <url>
 - No hardware codenames or device model names anywhere.
 - No secrets, SSH keys, browser profiles or personal data.
 - Package names are data only; never shell-evaluated.
-- Destructive disk code stays behind Advanced mode and a clear red acknowledgement.
+- Foreign-desktop cleanup stays opt-in, allowlisted, backed up, and never calls `autoremove`.
 - Updated docs for user-visible changes.
 - `python3 -m py_compile` and `bash -n` pass.
 

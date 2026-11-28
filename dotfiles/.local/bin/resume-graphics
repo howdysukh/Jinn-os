@@ -47,6 +47,7 @@ i3-msg restart >/dev/null 2>&1 || true
 sleep 0.3
 
 polybar-msg cmd restart >/dev/null 2>&1 || true
+desktop-tray-applets >/dev/null 2>&1 || true
 
 pkill -x picom >/dev/null 2>&1 || true
 sleep 0.3

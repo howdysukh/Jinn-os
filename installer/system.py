@@ -6,13 +6,12 @@ No string is ever handed to a shell, and no command is built with ``eval``.
 
 from __future__ import annotations
 
-import datetime as _dt
 import os
 import subprocess
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from .paths import ensure_dirs, log_file
+from .paths import log as path_log
 
 
 class CommandError(RuntimeError):
@@ -57,10 +56,7 @@ def run(
 
 def log(message: str) -> None:
     """Append a timestamped line to the installer log."""
-    ensure_dirs()
-    stamp = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-    with log_file().open("a", encoding="utf-8") as handle:
-        handle.write(f"{stamp} {message}\n")
+    path_log(message)
 
 
 def atomic_write(path: Path, content: str, *, mode: int = 0o644) -> None:

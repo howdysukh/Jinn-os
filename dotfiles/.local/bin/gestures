@@ -48,6 +48,28 @@ NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
 def touchpad_device():
+    """Return libinput's device node for a touchpad, or '' to watch all devices."""
+    try:
+        listed = subprocess.run(
+            ["libinput", "list-devices"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        for block in re.split(r"\n\s*\n", listed.stdout):
+            lowered = block.lower()
+            if "gesture" not in lowered:
+                continue
+            if not any(word in lowered for word in ("touchpad", "trackpad", "pointer")):
+                continue
+            match = re.search(r"/dev/input/event\d+", block)
+            if match:
+                return match.group(0)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    # Older libinput versions may omit capabilities but still name the pad.
     try:
         text = Path("/proc/bus/input/devices").read_text()
         for block in text.split("\n\n"):
@@ -58,7 +80,10 @@ def touchpad_device():
                     return f"/dev/input/event{match.group(1)}"
     except OSError:
         pass
-    return "/dev/input/event3"
+
+    # No hard-coded event number: listening to every device is safer than
+    # watching the wrong keyboard or mouse on a different machine.
+    return ""
 
 
 def load_config():
@@ -99,10 +124,11 @@ def gesture_key(kind, fingers, values, end_line=""):
             return f"swipe{fingers}_{'right' if dx > 0 else 'left'}"
         return f"swipe{fingers}_{'down' if dy > 0 else 'up'}"
     if kind == "pinch" and values:
-        scale = values[0]
-        if scale >= 1.12:
+        # values holds the lowest and highest scale seen during the gesture.
+        low, high = (values[0], values[-1]) if len(values) > 1 else (values[0], values[0])
+        if high >= 1.12:
             return "pinch_out"
-        if scale <= 0.88:
+        if low <= 0.88:
             return "pinch_in"
     if kind == "hold" and fingers in (3, 4) and "cancelled" not in end_line.lower():
         return f"hold{fingers}"
@@ -143,7 +169,7 @@ def main():
 
     if not CONFIG.exists():
         lines = [f"{key} = {value}" for key, value in DEFAULT_CONFIG.items()]
-        CONFIG.write_text("# Touchpad gestures - edit from Settings > Touchpad Gestures\n" + "\n".join(lines) + "\n")
+        CONFIG.write_text("# Touchpad gestures - the daemon reloads this file automatically\n" + "\n".join(lines) + "\n")
     if not ACTION_FILE.exists():
         actions = [
             ("Workspace next", "i3-msg workspace next"),
@@ -180,8 +206,12 @@ def main():
             pass
 
         try:
+            command = ["libinput", "debug-events"]
+            device = touchpad_device()
+            if device:
+                command += ["--device", device]
             proc = subprocess.Popen(
-                ["libinput", "debug-events", "--device", touchpad_device()],
+                command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -207,18 +237,30 @@ def main():
             phase, count = matched.group(1), int(matched.group(2))
             numbers = numbers_after(matched, line)
             if phase == "BEGIN":
-                kind, fingers, values = event_kind, count, numbers
+                kind, fingers = event_kind, count
+                # Pinch tracks its scale range; swipe accumulates deltas so a
+                # slow gesture is not lost when the last update is tiny.
+                values = [1.0, 1.0] if event_kind == "pinch" else []
                 continue
-            if event_kind == "swipe" and phase == "UPDATE":
-                values = numbers[:2] if numbers else values
+            if phase == "UPDATE" and event_kind == "swipe" and len(numbers) >= 2:
+                if len(values) >= 2:
+                    values[0] += numbers[0]
+                    values[1] += numbers[1]
+                else:
+                    values = [numbers[0], numbers[1]]
                 continue
-            if event_kind == "pinch" and phase == "UPDATE":
-                values = numbers[:1] if numbers else values
+            if phase == "UPDATE" and event_kind == "pinch" and numbers:
+                scale = numbers[0]
+                if not values:
+                    values = [scale, scale]
+                else:
+                    values[0] = min(values[0], scale)
+                    values[1] = max(values[1], scale)
                 continue
             if phase != "END":
                 continue
 
-            key = gesture_key(kind or event_kind, fingers, values, line)
+            key = gesture_key(kind or event_kind, fingers or count, values, line)
             if key and key in GESTURE_KEYS and time.monotonic() - last_action.get(key, 0) > 0.5:
                 run_action(key)
                 last_action[key] = time.monotonic()

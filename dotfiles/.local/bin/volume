@@ -1,23 +1,33 @@
 #!/usr/bin/env bash
 # Change system volume and immediately sync the Polybar IPC icon + OSD.
+# Every external call is time-bounded: a missing PulseAudio server used to hang
+# each key press forever, leaving dozens of stuck processes and a laggy desktop.
 set -u
 export PATH="$HOME/.local/bin:$PATH"
+
+bounded() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 "$@" >/dev/null 2>&1 || true
+    else
+        "$@" >/dev/null 2>&1 || true
+    fi
+}
 
 action="${1:-}"
 shift || true
 
 case "$action" in
-    up)    pactl set-sink-volume @DEFAULT_SINK@ +5% ;;
-    down)  pactl set-sink-volume @DEFAULT_SINK@ -5% ;;
-    mute)  pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
-    set)   pactl set-sink-volume @DEFAULT_SINK@ "${1:-0%}" ;;
-    *)     pactl set-sink-volume @DEFAULT_SINK@ "$action" ;;
+    up)    bounded pactl set-sink-volume @DEFAULT_SINK@ +5% ;;
+    down)  bounded pactl set-sink-volume @DEFAULT_SINK@ -5% ;;
+    mute)  bounded pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
+    set)   bounded pactl set-sink-volume @DEFAULT_SINK@ "${1:-0%}" ;;
+    *)     bounded pactl set-sink-volume @DEFAULT_SINK@ "$action" ;;
 esac
 
 # The bar icon is a custom/ipc module, so this hook is effectively instant.
-polybar-msg action volume hook 0 >/dev/null 2>&1 || true
+bounded polybar-msg action volume hook 0
 
 if [ "${Desktop_NO_OSD:-0}" != "1" ]; then
     # The resident control daemon reuses and refreshes its OSD window.
-    desktop-controls volume --osd >/dev/null 2>&1 || true
+    bounded desktop-controls volume --osd
 fi

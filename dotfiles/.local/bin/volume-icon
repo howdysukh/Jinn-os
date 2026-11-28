@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Polybar volume icon: Font Awesome glyph with theme colours, no percentage.
+# Queries are bounded so a dead audio server never stalls the whole bar.
 set -u
 ROOT="$HOME/.local/share/desktop-themes"
 THEME="$(cat "$ROOT/current" 2>/dev/null || echo minimal-dark)"
@@ -7,8 +8,16 @@ PALETTE="$ROOT/themes/$THEME/polybar.ini"
 accent="$(sed -n 's/^accent *= *//p' "$PALETTE" | head -1)"
 urgent="$(sed -n 's/^urgent *= *//p' "$PALETTE" | head -1)"
 
-mute="$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{print $2}')"
-vol="$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1 | grep -o '[0-9][0-9]*%' | head -1 | tr -d '%')"
+query() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 1 pactl "$@" 2>/dev/null || true
+    else
+        pactl "$@" 2>/dev/null || true
+    fi
+}
+
+mute="$(query get-sink-mute @DEFAULT_SINK@ | awk '{print $2}')"
+vol="$(query get-sink-volume @DEFAULT_SINK@ | head -1 | grep -o '[0-9][0-9]*%' | head -1 | tr -d '%')"
 vol="${vol:-0}"
 
 if [ "$mute" = "yes" ]; then

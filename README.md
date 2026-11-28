@@ -10,7 +10,7 @@
 
 Debian 13 + i3 || A Non-ugly lightweight OS
 
-[GPL-3.0](LICENSE) · [Install](#install) · [Collaborate](COLLABORATION.md) · [Themes](themes/THEME_FORMAT.md)
+[GPL-3.0](LICENSE) · [Latest release](https://github.com/howdysukh/Jinn-os/releases/latest) · [Install](#install) · [Collaborate](COLLABORATION.md) · [Themes](themes/THEME_FORMAT.md)
 
 </div>
 
@@ -46,6 +46,24 @@ Nothing fancy. Just a clean desktop that works.
 - power menu, lock screen and dark mode
 - system widget on the desktop layer
 - four themes: Minimal Dark, Cyberpunk, Tokyo Night, Forest
+
+---
+
+## Screenshots
+
+The desktop itself, with no application windows open (1366×768 VM):
+
+![Jinn OS desktop](assets/screenshots/desktop.jpg)
+
+All four built-in themes:
+
+| Minimal Dark | Cyberpunk |
+| --- | --- |
+| ![Minimal Dark](assets/screenshots/themes/minimal-dark.jpg) | ![Cyberpunk](assets/screenshots/themes/cyberpunk.jpg) |
+
+| Tokyo Night | Forest |
+| --- | --- |
+| ![Tokyo Night](assets/screenshots/themes/tokyo-night.jpg) | ![Forest](assets/screenshots/themes/forest.jpg) |
 
 ---
 

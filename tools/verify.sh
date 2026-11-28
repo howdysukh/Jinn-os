@@ -291,6 +291,33 @@ if ! grep -q '.local/share/jinn-os' "$ROOT/installer/files.py"; then
     bad "jinn-update launcher cannot use the self-contained updater bundle"
 fi
 
+note "checking boot splash and bounded audio helpers"
+for phrase in 'boot sequence complete' 'Desktop  //  LINUX' 'centered_text'; do
+    if grep -Fq "$phrase" "$ROOT/dotfiles/.local/bin/boot-animation"; then
+        bad "boot splash still renders text: $phrase"
+    fi
+done
+if ! grep -q 'timeout 2' "$ROOT/dotfiles/.local/bin/volume" \
+        || ! grep -q 'timeout 1 pactl' "$ROOT/dotfiles/.local/bin/volume-icon" \
+        || ! grep -q 'timeout 3 pactl' "$ROOT/dotfiles/.local/bin/fix-audio"; then
+    bad "audio helpers can hang when no sound server is available"
+fi
+
+note "checking screenshot galleries"
+for shot in desktop.jpg themes/minimal-dark.jpg themes/cyberpunk.jpg \
+            themes/tokyo-night.jpg themes/forest.jpg; do
+    if [[ ! -s "$ROOT/assets/screenshots/$shot" ]]; then
+        bad "missing screenshot: assets/screenshots/$shot"
+    elif ! grep -q "assets/screenshots/$shot" "$ROOT/README.md"; then
+        bad "README does not show assets/screenshots/$shot"
+    fi
+done
+for theme in minimal-dark cyberpunk tokyo-night forest; do
+    if ! grep -q "themes/$theme.jpg" "$ROOT/themes/THEME_FORMAT.md"; then
+        bad "theme gallery is missing $theme"
+    fi
+done
+
 note "checking documentation links"
 if grep -Rnl 'DISK_SAFETY.md' "$ROOT/README.md" "$ROOT/docs" 2>/dev/null | grep -q .; then
     bad "documentation still links to the removed DISK_SAFETY.md"

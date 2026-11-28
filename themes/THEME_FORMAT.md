@@ -7,6 +7,16 @@ The four built-in themes (`minimal-dark`, `cyberpunk`, `tokyo-night`, `forest`)
 use the same layout and are good examples. They live in
 `dotfiles/.local/share/desktop-themes/themes/`.
 
+### Built-in theme screenshots
+
+| Minimal Dark | Cyberpunk |
+| --- | --- |
+| ![Minimal Dark](../assets/screenshots/themes/minimal-dark.jpg) | ![Cyberpunk](../assets/screenshots/themes/cyberpunk.jpg) |
+
+| Tokyo Night | Forest |
+| --- | --- |
+| ![Tokyo Night](../assets/screenshots/themes/tokyo-night.jpg) | ![Forest](../assets/screenshots/themes/forest.jpg) |
+
 > The `jinn theme ...` commands described here are the expected installer UX.
 > The installer agent implements them; this document is the contract.
 

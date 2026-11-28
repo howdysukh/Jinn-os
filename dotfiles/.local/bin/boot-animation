@@ -44,12 +44,6 @@ def rgba(hexstr, alpha=1.0):
     return (r, g, b, alpha)
 
 
-def centered_text(cr, text, y):
-    x = (cr.get_target().get_width() - cr.text_extents(text).width) / 2
-    cr.move_to(x, y)
-    cr.show_text(text)
-
-
 class BootSplash(Gtk.Window):
     def __init__(self):
         Gtk.Window.__init__(self, type=Gtk.WindowType.TOPLEVEL)
@@ -197,7 +191,6 @@ class BootSplash(Gtk.Window):
             cr.move_to(x, y)
             cr.show_text(ch)
 
-        formed = 0.0
         for ch, sx, sy, fx, fy, delay, duration, phase in self.particles:
             p = min(1.0, max(0.0, (t - delay) / duration))
             # easeOutBack: fly past the target a touch, then settle.
@@ -222,27 +215,6 @@ class BootSplash(Gtk.Window):
                 cr.move_to(x - self.cell_w * 0.27, y + self.cell_h * 0.12)
                 cr.show_text(ch)
                 cr.set_font_size(self.font_size)
-            formed += p
-        formed /= max(1, len(self.particles))
-
-        if t > 2.35:
-            a = min(1.0, (t - 2.35) / 0.55) * fade
-            base_y = self.oy + self.rows * self.cell_h + 30
-            cr.set_font_size(13)
-            cr.set_source_rgba(*rgba(c["accent"], 0.92 * a))
-            centered_text(cr, "Desktop  //  LINUX", base_y)
-            cr.set_font_size(9.5)
-            cr.set_source_rgba(*rgba(c["dim"], 0.78 * a))
-            centered_text(cr, "boot sequence complete", base_y + 18)
-
-            bar_w, bar_h = 220, 2
-            bx, by = (w - bar_w) / 2, base_y + 29
-            cr.set_source_rgba(*rgba(c["dim"], 0.28 * a))
-            cr.rectangle(bx, by, bar_w, bar_h)
-            cr.fill()
-            cr.set_source_rgba(*rgba(c["accent"], 0.85 * a))
-            cr.rectangle(bx, by, bar_w * min(1.0, formed * 1.05), bar_h)
-            cr.fill()
 
 
 def main():

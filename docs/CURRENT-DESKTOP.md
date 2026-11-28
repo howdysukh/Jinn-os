@@ -23,7 +23,8 @@ non-root user.
 - Four workspaces are labelled with card suits: `♠`, `♥`, `♣`, `♦`
 - `desktop-boot-animation` is a lightweight GTK/Cairo splash: symbols drift in from
   every screen edge, ease into the penguin in `~/ascii.txt`, then glow and fade
-  before i3 starts. `Alt+Shift+B` replays it.
+  before i3 starts. It ends on the penguin alone — no captions, no progress bar.
+  `Alt+Shift+B` replays it.
 - The centered power menu is a translucent, icon-row card in the Rofi/control
   style: grey labels, accent icons, accent-only hover and a theme-name footer.
   Its four buttons, the bar glyph and the physical power button all work.

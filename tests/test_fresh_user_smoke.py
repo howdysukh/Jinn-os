@@ -218,6 +218,12 @@ def main() -> int:
             content = content.replace(old, new)
         uninstall.write_text(content, encoding="utf-8")
         uninstall.chmod(0o755)
+        helper_dir = sandbox_root / "scripts" / "lib"
+        helper_dir.mkdir(parents=True, exist_ok=True)
+        (helper_dir / "resolve-user.sh").write_text(
+            (ROOT / "scripts" / "lib" / "resolve-user.sh").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
 
         for path in replacements.values():
             candidate = Path(path)

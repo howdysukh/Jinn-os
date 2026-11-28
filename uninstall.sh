@@ -3,6 +3,10 @@
 # This script never removes Debian packages or independently installed files.
 set -euo pipefail
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=/dev/null
+source "$script_dir/scripts/lib/resolve-user.sh"
+
 log() { printf '[jinn-os] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
@@ -15,10 +19,21 @@ as_root() {
 }
 
 readonly PHRASE="UNINSTALL JINN OS"
-home_dir="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+if (( EUID == 0 )); then
+  target_user="$(resolve_target_user)" || die "Cannot find a user to uninstall. Set JINN_TARGET_USER=username and retry."
+  home_dir="$(target_home_for "$target_user")"
+  [[ -n "$home_dir" && -d "$home_dir" ]] || die "Cannot resolve the home directory for $target_user."
+  config_dir="$home_dir/.config/jinn-os"
+  systemd_dir="$home_dir/.config/systemd/user"
+  state_dir="$home_dir/.local/state/jinn-os"
+  log "Running as root; removing files from $home_dir"
+else
+  home_dir="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+  config_dir="${XDG_CONFIG_HOME:-$home_dir/.config}/jinn-os"
+  systemd_dir="${XDG_CONFIG_HOME:-$home_dir/.config}/systemd/user"
+  state_dir="${XDG_STATE_HOME:-$home_dir/.local/state}/jinn-os"
+fi
 bin_dir="$home_dir/.local/bin"
-config_dir="${XDG_CONFIG_HOME:-$home_dir/.config}/jinn-os"
-systemd_dir="${XDG_CONFIG_HOME:-$home_dir/.config}/systemd/user"
 
 if [[ "${1:-}" != "--yes" ]]; then
   printf 'Type %s to continue: ' "$PHRASE" >&2
@@ -40,7 +55,6 @@ for unit in jinn-update.service jinn-update.timer jinn-overlay.service; do
   fi
 done
 
-state_dir="${XDG_STATE_HOME:-$home_dir/.local/state}/jinn-os"
 manifest="$state_dir/installed-files.sha256"
 if [[ -f "$manifest" ]]; then
   stamp="$(date +%Y%m%dT%H%M%S)"

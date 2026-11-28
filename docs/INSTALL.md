@@ -13,7 +13,7 @@ is no bespoke Jinn ISO image.
 ## Requirements
 
 - Debian 13
-- A normal unprivileged user with `sudo`
+- A normal unprivileged user with `sudo`, or a root/live session
 - Internet access to Debian repositories
 - An X11 session for the graphical installer, or no desktop at all for the terminal installer
 - A display resolution around 1366×768 is the design target, but the desktop scales to other sizes
@@ -31,6 +31,14 @@ cd Jinn-os
 sudo ./install.sh
 ```
 
+`sudo`, a root shell, and live USB sessions are all supported. When a root shell
+has no `SUDO_USER`, Jinn picks the first regular user with a home and login
+shell. Force a specific account with:
+
+```bash
+JINN_TARGET_USER=username sudo ./install.sh --cli
+```
+
 `install.sh` first asks you to pick:
 
 ```text
@@ -42,9 +50,9 @@ You can skip the question with `--gui` or `--cli`.
 
 `install.sh` will:
 
-1. Verify Debian and the invoking user.
+1. Verify Debian and resolve the target user.
 2. Install only the dependencies the chosen mode needs (`python3-yaml`, plus GTK 3 for GUI mode).
-3. Launch the chosen installer as the invoking user.
+3. Launch the chosen installer as that user, using apt directly when already root.
 4. Leave the user's existing files alone unless the installer explicitly says otherwise.
 
 Jinn **never formats, resizes or mounts disks**. It only adds packages,

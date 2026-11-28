@@ -723,6 +723,45 @@ Fix
     mock test for device discovery and gesture mapping.
 
 ---------------------------------------------------------------------------
+BUG-038 - Installer refused to run from a root/live shell
+Status:   Fixed in repo
+Severity: Medium
+
+Symptoms
+  - `sudo ./install.sh` from a root session with no `SUDO_USER`, and
+    `sudo ./scripts/repair.sh`, exited with "run as a normal user".
+  - This is common on live USBs such as MiniOS, where the terminal is already
+    root but apt still needs to be driven by the installer.
+
+Fix
+  - Added scripts/lib/resolve-user.sh: honours JINN_TARGET_USER, then SUDO_USER,
+    then PKEXEC_UID, then the first regular user with a home and login shell;
+    falls back to root instead of aborting.
+  - install.sh now accepts root shells, uses apt directly when root, and runs
+    the user-facing installer as the resolved user.
+  - repair.sh and uninstall.sh now resolve the same target user instead of
+    touching /root or refusing to start.
+  - README.md and docs/INSTALL.md document `JINN_TARGET_USER`.
+
+---------------------------------------------------------------------------
+BUG-039 - Shipping GUI showed a dry-run warning and off-centre status text
+Status:   Fixed in repo
+Severity: Low
+
+Symptoms
+  - The graphical installer displayed "NOTHING WILL BE INSTALLED" when launched
+    with --dry-run, which is alarming in a shipping installer.
+  - The quiet-helper status text on the Installing and Done pages was not
+    horizontally centred.
+
+Fix
+  - Removed the GUI dry-run banner and summary line. GUI --dry-run now exits
+    with a pointer to the terminal dry-run instead of starting a fake install.
+    CLI --dry-run remains available for verification.
+  - Centred the install subtitle, progress bar, log revealer and Done-page
+    labels/spirit explicitly. verify.sh checks all of this.
+
+---------------------------------------------------------------------------
 Current state
 ---------------------------------------------------------------------------
 No known open bugs. Every actionable entry above is fixed in the working tree;
@@ -733,6 +772,9 @@ Verification performed in this audit:
   - `git diff --check` is clean.
   - `python3 -m installer.cli --cli --dry-run --yes` completes with no writes.
   - `install.sh --cli --dry-run --yes` needs no sudo and makes no home entries.
+  - Root/live invocation resolves a target user instead of aborting.
+  - GUI installs normally with no dry-run banner; install/done screens centre
+    their status text.
   - Fresh-user CLI simulation passes end to end, including uninstall reversal.
   - GUI page smoke test builds and validates all pages; Firefox/PCManFM are
     defaults; cleanup and firmware stay opt-in; no GTK critical warnings.

@@ -154,6 +154,29 @@ fi
 if grep -Eq '^[[:space:]]*"xfce4-settings"' "$ROOT/installer/cleanup.py"; then
     bad "foreign-desktop cleanup would purge the Jinn settings manager"
 fi
+note "checking root/live invocation support"
+if grep -q 'Run this script as your normal user' "$ROOT/install.sh"; then
+    bad "install.sh still refuses root/live shells"
+fi
+if grep -q 'Run this as your normal user, not as root' "$ROOT/scripts/repair.sh"; then
+    bad "repair.sh still refuses sudo/root"
+fi
+if ! grep -q 'scripts/lib/resolve-user.sh' "$ROOT/install.sh" \
+        || ! grep -q 'scripts/lib/resolve-user.sh' "$ROOT/scripts/repair.sh" \
+        || ! grep -q 'scripts/lib/resolve-user.sh' "$ROOT/uninstall.sh"; then
+    bad "scripts do not share the target-user resolver"
+fi
+if ! JINN_TARGET_USER=root bash -c 'source "$1"; [[ "$(resolve_target_user)" == "root" ]]' \
+        _ "$ROOT/scripts/lib/resolve-user.sh"; then
+    bad "JINN_TARGET_USER override does not work"
+fi
+if JINN_TARGET_USER=jinn-no-such-user bash -c 'source "$1"; resolve_target_user >/dev/null' \
+        _ "$ROOT/scripts/lib/resolve-user.sh"; then
+    bad "resolver accepts a nonexistent user"
+fi
+if ! grep -q 'JINN_TARGET_USER' "$ROOT/README.md"; then
+    bad "README does not document the target-user override"
+fi
 if grep -q 'remove_check.set_active(True)' "$ROOT/installer/app.py"; then
     bad "GUI other-desktop cleanup is enabled by default"
 fi
@@ -163,6 +186,26 @@ fi
 if grep -RniE 'disk wiping|device paths must come|destructive disk code|disk modes' \
         --include='*.md' "$ROOT" 2>/dev/null | grep -q .; then
     bad "documentation still describes removed disk workflows"
+fi
+
+note "checking mainstream GUI installer"
+if grep -q 'NOTHING WILL BE INSTALLED' "$ROOT/installer/app.py"; then
+    bad "GUI still shows the dry-run warning"
+fi
+if ! grep -q 'Dry-run is terminal-only' "$ROOT/install.sh"; then
+    bad "install.sh does not reject GUI dry-run"
+fi
+if ! python3 - "$ROOT" <<'PY' >/dev/null 2>&1
+import sys
+sys.path.insert(0, sys.argv[1])
+from installer.app import main
+raise SystemExit(0 if main(["--dry-run"]) == 2 else 1)
+PY
+then
+    bad "GUI dry-run is not rejected"
+fi
+if ! grep -q 'subtitle.set_halign(Gtk.Align.CENTER)' "$ROOT/installer/app.py"; then
+    bad "install screen subtitle is not horizontally centred"
 fi
 
 note "checking documentation links"

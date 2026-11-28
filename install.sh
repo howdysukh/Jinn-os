@@ -17,7 +17,7 @@ Usage: ./install.sh [options]
 Options:
   --cli       Terminal installer. Works without a desktop.
   --gui       Graphical installer. Needs an X11 session.
-  --dry-run   Simulate everything. Installs no packages and writes no files.
+  --dry-run   Terminal-only simulation. Installs nothing and writes no files.
   -h, --help  Show this help.
 
 If you do not choose, the installer asks you first.
@@ -42,6 +42,8 @@ if (( want_help )); then
 fi
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=/dev/null
+source "$script_dir/scripts/lib/resolve-user.sh"
 
 [[ -r /etc/os-release ]] || die "Cannot read /etc/os-release."
 # shellcheck source=/dev/null
@@ -54,12 +56,18 @@ fi
 command -v python3 >/dev/null 2>&1 || die "python3 is required."
 
 if (( EUID == 0 )); then
-  [[ -n "${SUDO_USER:-}" ]] || die "Run this script as your normal user; sudo will be requested when needed."
-  command -v runuser >/dev/null 2>&1 || die "runuser is required when invoked through sudo."
-  target_user="$SUDO_USER"
-  target_home="$(getent passwd "$target_user" | cut -d: -f6)"
+  target_user="$(resolve_target_user)" || die "Cannot find a user to configure. Set JINN_TARGET_USER=username and retry."
+  target_home="$(target_home_for "$target_user")"
   [[ -n "$target_home" && -d "$target_home" ]] || die "Cannot resolve the home directory for $target_user."
-  run_as=(runuser -u "$target_user" --)
+  if [[ -z "${SUDO_USER:-}" && "$target_user" != "root" ]]; then
+    log "Running as root; configuring $target_user. Override with JINN_TARGET_USER=username."
+  fi
+  if [[ "$target_user" == "$(id -un)" ]]; then
+    run_as=()
+  else
+    command -v runuser >/dev/null 2>&1 || die "runuser is required to configure $target_user from root."
+    run_as=(runuser -u "$target_user" --)
+  fi
   sudo_cmd=()
 else
   target_user="$(id -un)"
@@ -92,6 +100,10 @@ if [[ -z "$mode" ]]; then
   else
     mode="gui"
   fi
+fi
+
+if [[ "$mode" == "gui" && "$dry_run" -eq 1 ]]; then
+  die "Dry-run is terminal-only. Use ./install.sh --cli --dry-run."
 fi
 
 if (( dry_run )); then

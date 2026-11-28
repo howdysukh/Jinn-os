@@ -59,7 +59,7 @@ The idea is simple: the wallpaper stays the star. Everything else stays quiet.
 You need:
 
 - Debian 13
-- a normal user with `sudo`
+- a normal user with `sudo`, or a root/live session
 - internet
 - a graphical X11 session for the GUI installer, or nothing special for the terminal installer
 
@@ -78,6 +78,12 @@ Just run:
 
 ```bash
 sudo ./install.sh
+```
+
+Running as plain `sudo ./install.sh`, as a root shell, or from a live USB all work. Jinn targets the invoking user; if a root shell has no `SUDO_USER`, it picks the first regular user with a login shell. Override that with:
+
+```bash
+JINN_TARGET_USER=username sudo ./install.sh --cli
 ```
 
 It asks first:
@@ -99,6 +105,8 @@ For a safe test:
 ```bash
 sudo ./install.sh --cli --dry-run
 ```
+
+The graphical installer always installs; dry-run is terminal-only.
 
 ### 3. What it asks
 

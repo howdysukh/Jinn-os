@@ -767,8 +767,6 @@ class SummaryPage(Page):
             page = self.app.pages[page_id]
             lines.extend(page.summary())
             lines.append("")
-        if self.app.dry_run:
-            lines.append("GLOBAL DRY RUN: no apt changes, no file writes, no disk actions.")
         self.view.get_buffer().set_text("\n".join(lines))
         log("Summary displayed")
 
@@ -800,11 +798,14 @@ class InstallPage(Page):
         title.set_halign(Gtk.Align.CENTER)
         subtitle = _label("The quiet helper spirit is doing its work.", wrap=True)
         subtitle.set_justify(Gtk.Justification.CENTER)
+        subtitle.set_halign(Gtk.Align.CENTER)
+        subtitle.set_xalign(0.5)
 
         self.progress = Gtk.ProgressBar()
         self.progress.set_show_text(True)
         self.progress.set_text("Preparing…")
         self.progress.set_size_request(420, 24)
+        self.progress.set_halign(Gtk.Align.CENTER)
 
         self.log_button = Gtk.Button(label="Show logs")
         self.log_button.set_halign(Gtk.Align.CENTER)
@@ -815,6 +816,7 @@ class InstallPage(Page):
         self.log_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.log_revealer.add(_scrolled(self.view))
         self.log_revealer.set_size_request(560, 220)
+        self.log_revealer.set_halign(Gtk.Align.CENTER)
 
         self.log_button.connect("clicked", self._toggle_logs)
 
@@ -856,10 +858,15 @@ class DonePage(Page):
         grid.set_margin_left(24)
         grid.set_margin_right(24)
         self.spirit = SpiritAnimation()
+        self.spirit.set_halign(Gtk.Align.CENTER)
         self.result = _label("", wrap=True)
         self.result.set_justify(Gtk.Justification.CENTER)
+        self.result.set_halign(Gtk.Align.CENTER)
+        self.result.set_xalign(0.5)
         self.detail = _label("", wrap=True)
         self.detail.set_justify(Gtk.Justification.CENTER)
+        self.detail.set_halign(Gtk.Align.CENTER)
+        self.detail.set_xalign(0.5)
         grid.attach(self.spirit, 0, 0, 1, 1)
         grid.attach(self.result, 0, 1, 1, 1)
         grid.attach(self.detail, 0, 2, 1, 1)
@@ -958,17 +965,10 @@ class JinnInstaller(Gtk.Application):
         self.next_button.connect("clicked", self._on_next)
         self.quit_button = Gtk.Button(label="Quit")
         self.quit_button.connect("clicked", self._on_quit)
-        self.dry_label = _label(
-            "<span foreground='#e06c75'><b>NOTHING WILL BE INSTALLED</b></span>",
-            markup=True,
-            wrap=False,
-        )
-        self.dry_label.set_visible(self.dry_run)
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
         nav.pack_start(self.back_button, False, False, 0)
         nav.pack_start(spacer, True, True, 0)
-        nav.pack_start(self.dry_label, False, False, 0)
         nav.pack_start(self.quit_button, False, False, 0)
         nav.pack_start(self.next_button, False, False, 0)
 
@@ -1145,12 +1145,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Simulate apt actions, write no user files, and never execute disk commands",
+        help=argparse.SUPPRESS,
     )
     args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
-    set_no_write_logging(args.dry_run)
-    log(f"Launching Jinn OS installer (dry_run={args.dry_run})")
-    app = JinnInstaller(dry_run=args.dry_run)
+    if args.dry_run:
+        print(
+            "The graphical installer always installs. Use './install.sh --cli --dry-run' for a test run.",
+            file=sys.stderr,
+        )
+        return 2
+    set_no_write_logging(False)
+    log("Launching Jinn OS installer")
+    app = JinnInstaller(dry_run=False)
     return int(app.run([sys.argv[0]]))
 
 

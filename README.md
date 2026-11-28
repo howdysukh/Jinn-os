@@ -8,7 +8,7 @@
 
 **A quiet helper spirit for your desktop.**
 
-Debian 13 + i3 + your stuff, already set up.
+Debian 13 + i3 || A Non-ugly lightweight OS
 
 [GPL-3.0](LICENSE) · [Install](#install) · [Collaborate](COLLABORATION.md) · [Themes](themes/THEME_FORMAT.md)
 
@@ -18,13 +18,10 @@ Debian 13 + i3 + your stuff, already set up.
 
 ## What is this?
 
-Jinn OS is a dotfiles project, like Celestia Shell.
+Jinn OS is a [dotfiles](https://linuxdork.com/glossary/dotfiles/) project.
 
-It is not a whole new Linux distro.  
-It does not ask you to reinstall your computer.
+You install Debian on bare metal (recommended), log in, run one command.
 
-You install Debian on bare metal (recommended), or boot a Debian live ISO.
-You log in. You run one command.
 Jinn turns that desktop into the one you see here.
 
 Nothing fancy. Just a clean desktop that works.
@@ -33,15 +30,15 @@ Nothing fancy. Just a clean desktop that works.
 
 ## What you get
 
-- i3 window manager
-- Polybar with only what you need
-- Rofi launcher and Start menu with a generic native Settings app
-- Kitty terminal
+- [i3 window manager](https://i3wm.org/)
+- [Polybar](https://github.com/polybar/polybar) with only what you need
+- [Rofi launcher](https://github.com/davatorium/rofi) and Start menu with a generic native Settings app
+- [Kitty terminal](https://github.com/kovidgoyal/kitty)
 - Dunst notifications
 - Picom for soft shadows
 - PCManFM file manager
 - Firefox ESR as the default browser
-- Chromium as an option, with low-power tweaks
+- Chromium as an option, with low-power tweaks, for one who need passkeys (I do)
 - Wi-Fi through `nm-applet`
 - PipeWire audio
 - touchpad gestures
@@ -50,24 +47,26 @@ Nothing fancy. Just a clean desktop that works.
 - system widget on the desktop layer
 - four themes: Minimal Dark, Cyberpunk, Tokyo Night, Forest
 
-The idea is simple: the wallpaper stays the star. Everything else stays quiet.
-
 ---
 
 ## Install
 
 You need:
 
-- Debian 13
-- a normal user with `sudo`, or a root/live session
-- internet
-- a graphical X11 session for the GUI installer, or nothing special for the terminal installer
+- Debian 13 [Bare metal](https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso)
+- Internet
+- A potato that could run Debian 13
 
-If you are using a **live ISO**, boot it, connect Wi-Fi, open a terminal, then do the steps below.
-
+### 0. System Requirements
+- Two-core CPU (Eg: Intel N3060)
+- 3Gib RAM (Idle: 600Mib)
+- [Secure boot](https://www.howtogeek.com/how-to-disable-secure-boot/) disabled UEFI
+- 8 Gib Storage
+- 500 Mib Internet Ideally @ 700Kib/s
+  
 ### 1. Get the files
 
-```bash
+```zsh/bash
 git clone https://github.com/howdysukh/Jinn-os.git
 cd Jinn-os
 ```
@@ -100,14 +99,6 @@ sudo ./install.sh --gui
 sudo ./install.sh --cli
 ```
 
-For a safe test:
-
-```bash
-sudo ./install.sh --cli --dry-run
-```
-
-The graphical installer always installs; dry-run is terminal-only.
-
 ### 3. What it asks
 
 Both installers ask the same simple things:
@@ -131,17 +122,6 @@ leftovers after confirmation; your files are backed up first.
 That’s it. The desktop is ready. The installer makes **Jinn OS the default and
 only session** in the login menu; distro session entries are moved aside to
 `/var/lib/jinn-os/disabled-sessions` and restored by `./uninstall.sh`.
-XFCE packages are no longer installed or needed by the rice.
-
-Already installed and stuck in XFCE? From the repo run:
-
-```bash
-./scripts/repair.sh
-```
-
-It re-extracts the bundled rice into your home, sets `~/.dmrc` to Jinn OS and
-(with sudo) hides the other login sessions. Nothing is downloaded and no disks
-are touched. Log out and back in afterwards.
 
 The installer also gives NetworkManager control of Wi-Fi. If a pre-existing
 `/etc/network/interfaces` still lists your wireless card, run once:
@@ -164,23 +144,16 @@ Boot the live USB, connect to Wi-Fi, open a terminal, clone the repo, and run:
 sudo ./install.sh
 ```
 
-If the live session has no window manager, choose **2) Terminal installer**. It works from a plain console and installs the whole desktop itself.
-
-Important: this sets up the Debian session you are running. It does not install a fresh Debian base system onto another disk. If you want Jinn on a new machine, install Debian first, then run this installer inside that Debian system.
+If the live session has no window manager, choose **2) Terminal installer**. It works from a plain console and installs the whole desktop itself. You can choose or uncheck "delete current desktop" so it won't delete your DE if you have any
 
 ---
 
 ## After install
 
-At the login screen, **Jinn OS** is the only session offered. Just log in.
+At the login screen, **Jinn OS** is the only session offered, unless you chose not to delete your previous DE. Just log in.
 
 If the greeter still offers other sessions, run `./scripts/repair.sh` with sudo
 cached (`sudo -v` first), then log out and back in.
-
-The top bar detects the connected display automatically on laptops, desktops
-and VMs — no `eDP-1` assumption. If typing ever stops after a host/VM handoff,
-press `Alt + Shift + i` to release stuck modifiers and return focus to the real
-window. Your existing Debian keyboard layout is preserved.
 
 Useful commands:
 
@@ -216,9 +189,6 @@ It refreshes the bundled dotfiles, scripts and updater, then re-renders the bar
 and i3 config automatically. It will not delete packages you installed yourself.
 It will not overwrite files you edited without asking — those are backed up and
 left alone.
-
-Installs made before 0.2.0 need `jinn update` twice for this release: the first
-run upgrades the updater itself, the second applies the desktop fixes.
 
 ---
 

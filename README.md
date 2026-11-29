@@ -1,13 +1,9 @@
 <div align="center">
-  <img src="assets/jinn-banner.svg" alt="Jinn OS" width="900">
-</div>
-
-<div align="center">
 
 # Jinn OS
 
 **A quiet helper spirit for your desktop.**
-
+<img width="1435" height="664" alt="AISelect_20261129_120109_Gallery" src="https://github.com/user-attachments/assets/daebf94c-7b59-49ad-9ea0-4f344feee088" />
 Debian 13 + i3 || A Non-ugly lightweight OS
 
 [GPL-3.0](LICENSE) · [Latest release](https://github.com/howdysukh/Jinn-os/releases/latest) · [Install](#install) · [Collaborate](COLLABORATION.md) · [Themes](themes/THEME_FORMAT.md)
